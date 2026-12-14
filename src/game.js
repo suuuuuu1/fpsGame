@@ -457,16 +457,19 @@ function connectBridge(p,q){
 // altitude in steps. The outer bends also lead back toward the lower clearing.
 const circuits=[
  [
-  [[31,-6,.4],[45,-13,.9],[58,-4,1.4],[54,11,2],[36,11,2],[39,34,2.65],[56,36,3.4],[51,51,4.1],[34,48,4.5]],
+  [[31,-6,.4],[45,-13,.9],[58,-4,1.95],[54,11,1.06],[36,11,2],[39,34,2.65],[56,36,3.4],[51,51,4.1],[34,48,4.5]],
   [[31,6,.8],[47,3,1],[59,-10,1.6],[60,9,1.9],[44,12,2],[43,34,2.8],[31,39,3],[46,50,3.7],[59,42,4],[55,58,4.3],[36,54,4.7]]
  ],[
   [[31,7,.6],[47,1,1],[58,-12,1.4],[59,6,2],[48,19,2.6],[32,19,3],[34,46,3.5],[50,46,4.1],[59,61,4.6],[44,69,5.2],[30,60,5.5]],
-  [[30,-9,.6],[49,-12,1.1],[59,3,1.8],[52,19,2.6],[35,18,3],[37,46,3.6],[54,47,4.2],[58,64,5],[41,59,5.5],[30,72,5.8]]
+  [[30,-9,.6],[49,-12,1.1],[59,3,2.55],[52,19,1.6],[35,18,3],[37,46,3.6],[54,47,4.2],[58,64,5],[41,59,5.5],[30,72,5.8]]
  ],[
-  [[31,-7,.5],[49,-11,1.1],[58,4,1.6],[43,12,2],[44,35,2.7],[59,39,3.2],[48,50,4.1],[32,49,5],[33,77,5.6],[50,77,6],[59,93,6.2],[42,96,6.5],[30,84,6.7]],
+  [[31,-7,.5],[49,-11,1.1],[58,4,1.6],[43,12,2],[44,35,2.7],[59,39,4.2],[48,50,3.25],[32,49,5],[33,77,5.6],[50,77,6],[59,93,6.2],[42,96,6.5],[30,84,6.7]],
   [[32,6,.7],[45,-9,1],[59,-2,1.4],[55,11,2],[54,35,2.7],[38,36,3],[30,50,4.3],[46,50,5],[48,77,5.5],[59,90,6],[43,95,6.4],[30,84,6.8]]
  ]
 ]
+// Central ridgeline elevations above each clearing. Keep the bridge landings
+// level with the adjoining trails, with a saddle between the two steeper faces.
+const profiles=[[5.5,11,16.5,22,27.5],[5.5,11,21,16,27.5,33],[5.5,11,16.5,27,21.5,33,38.5]]
 addArena(0)
 for(let phase=0;phase<3;phase++){
  const n=stages[phase],base=alt,beg=front,first=platforms.length,breaks=rifts[phase]
@@ -475,7 +478,8 @@ for(let phase=0;phase<3;phase++){
   front-=breaks[j]||0
   const x=[0,2.9,-1.9,.88,3.15,-1.6,1.6][(j+phase)%7]
   const width=[9.45,8.2,9.2,8.28,9.8,9.3,9][j]
-  const p=plat(x,width-(j%2===0?phase*1.27:phase*.52),8,rise,phase+1)
+  const up=profiles[phase][j]-(profiles[phase][j-1]||0)
+  const p=plat(x,width-(j%2===0?phase*1.27:phase*.52),8,up,phase+1)
   p.lane=0;routes[1].push(p)
  }
  for(let j=0;j<n+1;j++){
@@ -510,11 +514,12 @@ for(let phase=0;phase<3;phase++){
   p.order=j;p.route=route;p.next=line[j+1]
   const prev=line[j-1]
   p.anchor=p.outer?p.x:p.x+(prev?lim((prev.x-p.x)*.46,-1.4,1.4):0)
-  p.hook=p.outer?V(p.x,p.y+2.75,p.across?p.front+.18:p.z):V(p.anchor,p.y+1.22,p.front+.16)
+  // Put a downhill ring beyond the lip so it can be seen before stepping off.
+  p.hook=p.outer?V(p.x,p.y+2.75,p.across?p.front+.18:p.z):p.up<0?V(p.anchor,p.y+2.2,p.front-2.1):V(p.anchor,p.y+1.22,p.front+.16)
   p.land=p.outer?V(p.x,p.y,p.z):V(p.anchor,p.y,p.front-1.36)
   p.enter=V(p.x,p.y,p.z-(p.outer?1.4:.45))
   if(prev){
-   prev.needsHook=!!p.outer||prev.back-p.front>8
+   prev.needsHook=!!p.outer||prev.back-p.front>8||p.y-prev.y>8||p.y<prev.y
    if(prev.needsHook){p.relay=true;prev.relay=true}
   }
   if(p.outer)p.relay=true
@@ -536,6 +541,132 @@ for(let phase=0;phase<3;phase++){
  if(!phase)connectBridge(routes[3][4],routes[0][2])
  if(phase===1)connectBridge(routes[2][2],routes[4][4])
  if(phase===2)connectBridge(routes[3][7],routes[0][5])
+}
+// Mountain paths use the same sloping planes for walking, line of sight and
+// grappling. Each span is a sheared box in (progress, height, cross-track).
+const ridges=[]
+function ridgeTrail(to,axis,width,points){
+ const ridge={stage:to.stage,points,width}
+ ridges.push(ridge)
+ const side=axis==='x'?'z':'x'
+ for(let i=1;i<points.length;i++){
+  const a=points[i-1],b=points[i]
+  const matrix=new T.Matrix4().makeBasis(b.clone().sub(a),V(0,1,0),axis==='x'?V(0,0,1):V(1,0,0)).setPosition(a)
+  const local=new T.Box3(V(0,-24,-width/2),V(1,0,width/2))
+  const bounds=local.clone().applyMatrix4(matrix)
+  terrain.push({ridge,axis,side,a,b,local,matrix,inverse:matrix.clone().invert(),bounds,
+   index:to.index,stage:to.stage,bridge:true,x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2,
+   front:bounds.max.z,back:bounds.min.z,w:bounds.max.x-bounds.min.x,d:bounds.max.z-bounds.min.z})
+ }
+}
+// The winding approach from the clearing is continuous, with no jump needed.
+function approach(i){
+ const start=arenas[i],end=bundles[i][0][2],x=i===2?-7.08:-6.76
+ const v=(u,h,s)=>V(u,start.y+h,start.back-s)
+ ridgeTrail(end,'z',i===2?2.9:3.45,[
+  v(x,0,0),v(x+.08,1.88,2.5),v(x-.09,5.5,5.6),
+  v(-8.65,7.25,7.5),v(-10.28,9.63,9.46),V(-10.8,end.y,end.front)])
+}
+// A saddle drops between neighbouring ridgelines and climbs out on the far side.
+function saddle(left,right,depth,bend,width=3.9,offset=0){
+ const l=left.bounds.max.x,r=right.bounds.min.x
+ const a=V(l,left.y,left.z+offset),b=V(r,right.y,right.z+offset)
+ const points=[a]
+ for(const [t,d,w] of [[.23,.52,.46],[.43,.98,1],[.61,1,.76],[.82,.47,.07]]){
+  const v=a.clone().lerp(b,t)
+  v.y-=depth*d;v.z+=bend*w;points.push(v)
+ }
+ points.push(b)
+ ridgeTrail(right,'x',width,points)
+}
+approach(0)
+approach(2)
+for(const [i,[forest,centre,east,west,outer]] of bundles.entries()){
+ if(i===0){
+  saddle(west[5],forest[3],3.75,-2.2,4.8)
+  saddle(east[2],outer[6],2.15,1.6,3.65)
+  saddle(centre[0],east[0],1.3,-.42,3.1,-2.4)
+ }else if(i===1){
+  saddle(west[5],forest[3],2.35,1.2)
+  saddle(east[5],outer[8],4.55,2.15,4.4)
+  saddle(centre[1],east[1],3.7,1.5,3.5)
+ }else{
+  saddle(west[3],forest[2],6.35,3.8,4)
+  saddle(east[3],outer[6],1.25,1.1,2.9)
+  saddle(west[12],forest[7],1.48,-.77,2.62)
+ }
+}
+const pathRay=new T.Ray()
+function terrainHit(ray,p,out){
+ if(!p.ridge)return ray.intersectBox(p.bounds,out)
+ if(!ray.intersectsBox(p.bounds))return null
+ const hit=pathRay.copy(ray).applyMatrix4(p.inverse).intersectBox(p.local,out)
+ return hit&&hit.applyMatrix4(p.matrix)
+}
+function pathElevation(p,v,pad=0){
+ const t=(v[p.axis]-p.a[p.axis])/(p.b[p.axis]-p.a[p.axis])
+ if(t<0||t>1)return -Infinity
+ const lateral=p.a[p.side]+t*(p.b[p.side]-p.a[p.side])
+ return abs(v[p.side]-lateral)<=p.ridge.width/2+pad?p.a.y+t*(p.b.y-p.a.y):-Infinity
+}
+
+function floorAt(p,v,pad=0){
+ if(abs(v.x-p.x)>p.w/2+pad||abs(v.z-p.z)>p.d/2+pad)return -Infinity
+ return p.ridge?pathElevation(p,v,pad):p.y
+}
+function mountainTrail(p){
+ const snow=p.y>=44,autumn=p.y<20,w=p.ridge.width/2
+ const grass=snow?0xd5edff:autumn?0xc4b139:0x80ab45
+ const gravel=snow?0x98b6cf:autumn?0xe9ad62:0xcf995d
+ const slate=snow?[0x56759a,0x4f658d,0x6281a3]:[0x6a545d,0x906a51,0x865d51]
+ const at=(t,h,z)=>V(t,h,z).applyMatrix4(p.matrix)
+ const n=Math.ceil(p.a.distanceTo(p.b)/.76)
+ tris(world,tri=>{
+  let prev
+  for(let j=0;j<=n;j++){
+   let t=j/n,side=.48+R(-.08,.08)
+   const band=[-1,-.82,-side,0,side,.82,1].map((s,i)=>at(t,i===0||i===6?-.08:0,w*s).toArray())
+   if(prev)for(let k=0;k<6;k++){
+    const c=C(k===2||k===3?gravel:grass).multiplyScalar(R(.87,1.08))
+    tri(prev[k],band[k],band[k+1],c)
+    tri(prev[k],band[k+1],prev[k+1],c.multiplyScalar(R(.9,1.08)))
+   }
+   for(const [i,s] of [[0,-1],[6,1]]){
+    if(prev){
+     let a=prev[i],b=band[i]
+     for(const depth of [.38,2,6,13,24]){
+      let u=at((j-1)/n,-depth,(w+depth*.15)*s).toArray()
+      let v=at(t,-depth,(w+depth*.15)*s).toArray(),c=C(pick(slate))
+      tri(a,b,u,c);tri(u,b,v,c.multiplyScalar(R(.76,1.1)))
+      a=u;b=v
+     }
+    }
+    const b=at(t,-.43,w*s)
+    rock(world,C(pick(slate)).lerp(C(grass),.26),...b.toArray(),.49,.49,.52)
+   }
+   prev=band
+  }
+  for(let i=0;i<n*10;i++){
+   const t=R(.07,.92),z=R(-.82,.82)*w
+   const color=C(abs(z)<w*.5?gravel:grass).multiplyScalar(R(.63,1.34))
+   const size=R(.018,.13)
+   tri(at(t,.015,z-size).toArray(),at(t+.23/n,.015,z).toArray(),at(t,.015,z+size).toArray(),color)
+  }
+ })
+ // Red and white waymarks continue over the saddle, even against snow.
+ const a=at(0,0,-w+.19)
+ cyl(world,0x492d2b,a.x,a.y+.56,a.z,.046,.069,1.19)
+ for(let i=0;i<3;i++)cyl(world,i===1?0xfff4d1:0xee4536,a.x,a.y+.91+i*.125,a.z,.058,.058,.127)
+ rod(world,0x997250,at(0,.72,-w+.19),at(1,.72,-w+.19),.021)
+ if(p.b===p.ridge.points.at(-1)){
+  const b=at(1,0,-w+.19)
+  cyl(world,0xb94738,b.x,b.y+.52,b.z,.046,.069,1.1)
+ }
+ if(p.a===p.ridge.points[2]){
+  const c=at(.37,-1.23,w+.92)
+  rock(world,pick(slate),c.x,c.y-.85,c.z,1.56,1.89,1.47)
+  tree(world,...c.toArray(),R(3.1,5),snow?0x32627a:autumn?0xd55c20:0x235d45)
+ }
 }
 function span(p){
  const l=p.x-p.w*.5,n=Math.ceil(p.w/.43),w=p.w/n
@@ -588,7 +719,7 @@ function pointOfInterest(p){
  const tint=p.relay?0xffb227:0x59f6fb
  p.eye=new T.Sprite(hookFaces[p.relay?1:0]??=hookFace(p.relay))
  // The uphill lip has a second catch so a player can retrace a long jump.
- if(p.needsHook&&p.back-p.next.front>10){
+ if(p.needsHook&&(p.back-p.next.front>10||!p.outer&&p.next.y<p.y)){
   p.frontHook=p.hook
   p.returnHook=V(p.anchor,p.y+1.34,p.back-.12)
   for(let k of [-1,1])rod(world,0xd88b32,V(p.anchor+k*.36,p.y,p.back+.22),V(p.anchor+k*.2,p.y+.84,p.back-.12),.08)
@@ -603,7 +734,7 @@ function pointOfInterest(p){
  }else{
   let g=group(world,...p.hook.toArray())
   for(let side of [-1,1]){
-   rod(g,0xd88b32,V(side*.36,-1.19,-.31),V(side*.18,-.46,0),.076)
+   rod(g,0xd88b32,V(side*.36,y-p.hook.y,-.31),V(side*.18,-.46,0),.076)
    rock(g,tint,.46*side,0,.025,.079,.09,.079)
   }
  }
@@ -882,6 +1013,7 @@ const sections=platforms.map(()=>group(range))
 const flanks=sections.map(()=>[group(range),group(range)])
 for(let p of terrain){
  world=p.outer?flanks[p.index][p.lane===1?1:0]:sections[p.index]
+ if(p.ridge){mountainTrail(p);continue}
  if(p.bridge){span(p);continue}
  if(p.life){
   iceShelf(p)
@@ -1251,7 +1383,7 @@ let P,stage,checkpoint,spawnPos,cleared,elapsed,playing=0,dir=V(),yaw,pitch,cloc
 const aim=new T.Ray(),tmp=V()
 function block(origin,dir,dist=200){
  aim.set(origin,dir)
- for(let p of terrain){let v=aim.intersectBox(p.bounds,tmp);if(v)dist=min(dist,v.distanceTo(origin))}
+ for(let p of terrain){let v=terrainHit(aim,p,tmp);if(v)dist=min(dist,v.distanceTo(origin))}
  for(let b of walls){let v=aim.intersectBox(b,tmp);if(v)dist=min(dist,v.distanceTo(origin))}
  return dist
 }
@@ -1471,7 +1603,7 @@ function steerEnemy(e,t,dt,goal){
  let move=target.sub(o),step=min(1-Math.exp(-dt*(e.lock?2.75:3.15)),dt*(b?6.7:bird?7.2:6.8)/max(.001,move.length()))
  o.addScaledVector(move,step)
  let y=-200
- for(let p of terrain)if(abs(o.x-p.x)<p.w/2+r*.57&&abs(o.z-p.z)<p.d/2+r*.57)y=max(y,p.y)
+ for(let p of terrain)y=max(y,floorAt(p,o,r*.57))
  for(let box of walls)if(o.x>box.min.x-r*.5&&o.x<box.max.x+r*.5&&o.z>box.min.z-r*.5&&o.z<box.max.z+r*.5)y=max(y,box.max.y)
  o.y=max(o.y,y+1.12*r)
  if(!e.rush){
@@ -1522,7 +1654,7 @@ function fight(dt){
    let contact=false,stop=o.life<=0
    for(let j=0;j<n&&!stop;j++){
      v.addScaledVector(o.v,dt/n)
-     stop=terrain.some(p=>p.bounds.containsPoint(v))||walls.some(b=>b.containsPoint(v))
+     stop=terrain.some(p=>p.bounds.containsPoint(v)&&(!p.ridge||v.y<=pathElevation(p,v)))||walls.some(b=>b.containsPoint(v))
      if(!stop&&hypot(v.x-P.pos.x,v.z-P.pos.z)<.61&&v.y>P.pos.y-.1&&v.y<P.pos.y+2)contact=stop=true
    }
    if(stop){
@@ -1659,7 +1791,7 @@ function hasRoom(a){
  for(let i=1;i<=24;i++){
   arcPoint(a,i/24,v)
   const obstructed=b=>v.y<b.max.y-.01&&v.y+1.56>b.min.y&&v.x>b.min.x-.19&&v.x<b.max.x+.19&&v.z>b.min.z-.19&&v.z<b.max.z+.19
-  if(terrain.some(p=>obstructed(p.bounds))||walls.some(obstructed))return false
+  if(terrain.some(p=>p.ridge?v.y<floorAt(p,v)-.01:obstructed(p.bounds))||walls.some(obstructed))return false
  }
  return true
 }
@@ -1692,7 +1824,7 @@ function surfaceArc(){
  const ray=aim.set(eye,dir)
  let hit=null,box=null,p=null,distance=reachLimit+.0001
  const test=(b,owner)=>{
-  const point=ray.intersectBox(b,tmp)
+  const point=owner?terrainHit(ray,owner,tmp):ray.intersectBox(b,tmp)
   if(!point)return
   const d=eye.distanceTo(point)
   if(d>=distance)return
@@ -1704,6 +1836,14 @@ function surfaceArc(){
  if(!p)p=arenas.find(a=>abs(a.y-box.min.y)<.001&&hit.z>=a.back&&hit.z<=a.front)
  if(!p||p.stage>stage+1)return null
  const src=P.pos.clone(),end=hit.clone(),normal=V()
+ if(p.ridge){
+  end.applyMatrix4(p.inverse)
+  if(end.y< -1.55)return null
+  end.x=lim(end.x,.01,.99);end.y=0
+  end.z=lim(end.z,p.local.min.z+.3,p.local.max.z-.3)
+  end.applyMatrix4(p.matrix)
+  return surfacePull(p,src,end,hit,normal.set(0,1,0),distance,null,false)
+ }
  const top=box.max.y
  const isTop=abs(top-hit.y)<.0001&&dir.y<0
  const wall=box===p.bounds&&!p.bridge
@@ -1727,8 +1867,8 @@ function surfaceArc(){
   const axis=normal.x?'x':'z'
   end[axis]=hit[axis]+normal[axis]*.74
   for(const other of terrain){
-   if(other.y<=hit.y&&end.x>other.bounds.min.x-.25&&end.x<other.bounds.max.x+.25&&end.z>other.back-.25&&end.z<other.front+.25)
-    end.y=max(end.y,other.y)
+   const h=floorAt(other,end,.25)
+   if(h<=hit.y)end.y=max(end.y,h)
   }
  }else if(!isTop){
   // Move to the aimed edge, then vault a short distance inwards along its normal.
@@ -1737,6 +1877,9 @@ function surfaceArc(){
   knee=end.clone()
   knee[axis]=hit[axis]+normal[axis]*.54
  }
+ return surfacePull(p,src,end,hit,normal,distance,knee,hang)
+}
+function surfacePull(p,src,end,hit,normal,distance,knee,hang){
  if(end.distanceTo(src)<.71)return null
  const lift=min(1.65,.18+distance*.073)
  const arc={p,src,end,tip:hit,normal,free:true,hang,kneepoint:knee,height:max(src.y,end.y)+lift,
@@ -1790,7 +1933,14 @@ function moveAxis(k,delta){
  if(delta>0&&start<=b.min[k]+.001)v[k]=b.min[k]-r
  if(delta<0&&start>=b.max[k]-.001)v[k]=b.max[k]+r
  }}
- if(delta) {for(let p of terrain)push(p.bounds);for(let w of walls)push(w)}
+ if(!delta)return
+ for(const p of terrain){
+  if(p.ridge){
+   const h=floorAt(p,v)
+   if(h>v.y+(ground ? .62 : .01)&&v.y+1.62>h-24)v[k]=start
+  }else if(!(ground&&standing?.ridge&&p.y-v.y<.62))push(p.bounds)
+ }
+ for(let w of walls)push(w)
 }
 function resetView(){
  lean=0;yaw=0;pitch=.075;P.vy=0;climb=near=flight=gripHold=grappleTarget=null;contact.visible=wire.visible=false
@@ -1869,14 +2019,20 @@ function movement(dt){
    if(ground){P.vy=8.15;ground=false;gravel(.66)}
    else if(P.air){P.vy=9.3;P.air=false;windRing()}
   }
-  const speed=P.dash>0?21:6.62,vec=P.dash>0?P.dashdir:motion
+  // Keep walking speed proportional to distance along the slope.
+  const slope=ground&&standing?.ridge?standing:null
+  const grade=slope?motion[slope.axis]*(slope.b.y-slope.a.y)/(slope.b[slope.axis]-slope.a[slope.axis]):0
+  const speed=P.dash>0?21:6.62/hypot(1,grade),vec=P.dash>0?P.dashdir:motion
   moveAxis('x',vec.x*dt*speed);moveAxis('z',vec.z*dt*speed)
   let landed=ground,prev=v.y,floorTile=null
   P.vy-=dt*22;v.y+=P.vy*dt
   ground=false
   for(let p of terrain){
-   if(abs(v.x-p.x)<=p.w*.5+.13&&abs(v.z-p.z)<=p.d*.5+.13&&v.y<=p.y&&prev>=p.y-.001){
-    v.y=p.y;P.vy=0;ground=true;floorTile=p
+   const h=floorAt(p,v,.13)
+   // Follow the plane in both directions without a series of tiny falls.
+   const walk=landed&&(p.ridge||standing?.ridge)&&abs(prev-h)<.62
+   if((walk||v.y<=h&&prev>=h-.001)&&(!ground||h>=v.y)){
+    v.y=h;P.vy=0;ground=true;floorTile=p
    }
   }
   for(let w of walls)if(v.x>w.min.x-.1&&v.x<w.max.x+.1&&v.z>w.min.z-.1&&v.z<w.max.z+.1&&v.y<=w.max.y&&prev>=w.max.y-.001){v.y=w.max.y;P.vy=0;ground=true;floorTile=null}
@@ -1891,12 +2047,12 @@ function movement(dt){
   // A lower ledge is a valid destination, even far below a previous camp.
   // Only rescue a falling player who has missed all the terrain below them.
   if(!ground&&P.vy<0&&v.y<(standing?.y??spawnPos.y)-10&&
-     !terrain.some(p=>p.y<=v.y&&abs(v.x-p.x)<p.w/2+1&&abs(v.z-p.z)<p.d/2+1))recover()
+     !terrain.some(p=>{const h=floorAt(p,v,1);return h!==-Infinity&&h<=v.y}))recover()
  }
 }
 function orient(){
  for(const p of ledges)if(p.returnHook&&p!==flight?.p){
-  p.hook=P.pos.z<p.back-1?p.returnHook:p.frontHook
+  p.hook=P.pos.z<p.back-.05?p.returnHook:p.frontHook
   p.eye.position.copy(p.hook)
  }
  camera.position.copy(P.pos);camera.position.y+=1.61+sin(sway)*.028;camera.position.addScaledVector(ledgeNormal,lean*.82)
@@ -2306,11 +2462,12 @@ function updateBearing(guide){
  const v=dest.hook.clone().sub(camera.position)
  const heading=Math.atan2(-v.x,-v.z)-yaw
  const arrow=Math.atan2(-sin(heading),cos(heading))
- const label=waypoint?'◆ '+trailNames[dest.route]:'次の輪'
+ const dy=dest.y-P.pos.y
+ const label=waypoint?'◆ '+trailNames[dest.route]:dy< -2?'下り '+(-dy).toFixed(1)+' m':dy>8?'急登 ＋'+dy.toFixed(1)+' m':'次の輪'
  const color=waypoint?'#ffefb0':dest.relay?'#ffd15c':'#71fff8'
  const dist=Math.ceil(v.length())
  bearing.style.color=color
- const txt='<span style="transform:rotate('+Math.round(arrow*180/PI)+'deg)">↑</span>'+label+'　'+dist+' m'
+ const txt='<span style="transform:rotate('+Math.round(arrow*180/PI)+'deg)">↑</span>'+label+'　直線 '+dist+' m'
  if(txt!==bearing.last)bearing.innerHTML=bearing.last=txt
 }
 
@@ -2318,20 +2475,29 @@ function mapView(){
  if(mode!=='play')return
  const area=min(sector(),2),a=arenas[area],b=arenas[area+1],routes=bundles[area]
  const tiles=[a,b,...crossings.filter(p=>p.stage===area+1),...routes.flat()]
+ const mountainPaths=ridges.filter(r=>r.stage===area+1&&r.points.length>1)
+ const bounds=[...tiles,...mountainPaths.flatMap(r=>r.points.map(v=>({x:v.x,w:r.width,back:v.z-r.width/2,front:v.z+r.width/2})))]
  const colors=lanes
- const ink=p=>p.arena?'#a0b9d3':p.bridge?'#cdb796':colors[p.route]
- const title=p=>p.arena?zones[p.stage]:p.bridge?'吊り橋':trailNames[p.route]
- const height=p=>String(+p.y.toFixed(1))
- const extent=max(...tiles.map(p=>abs(p.x)+p.w/2),abs(P.pos.x))+3
- const top=min(...tiles.map(p=>p.back),P.pos.z)-3
+ const ink=p=>p.ridge?'#f5ce92':p.arena?'#a0b9d3':p.bridge?'#cdb796':colors[p.route]
+ const title=p=>p.ridge?'山道':p.arena?zones[p.stage]:p.bridge?'吊り橋':trailNames[p.route]
+ const height=p=>String(+(p.ridge?P.pos.y:p.y).toFixed(1))
+ const extent=max(...bounds.map(p=>abs(p.x)+p.w/2),abs(P.pos.x))+3
+ const top=min(...bounds.map(p=>p.back),P.pos.z)-3
  const x=v=>5*(extent+v),z=v=>5*(v-top)
- const W=x(extent),H=z(max(...tiles.map(p=>p.front),P.pos.z)+3)
+ const W=x(extent),H=z(max(...bounds.map(p=>p.front),P.pos.z)+3)
  const text=(X,Y,t,col,size)=>`<text x="${X}" y="${Y}" text-anchor="middle" dominant-baseline="central" font-size="${size}" fill="${col}">${t}</text>`
  let svg=`<svg id="atlas" viewBox="0 0 ${W} ${H}" role="group" aria-label="登山ルート。足場を選ぶと詳細を表示"><defs>
  <pattern id="mapDots" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M0 25V0H25" stroke="#98cefe24" stroke-width="1"/></pattern>
  <g id="mapHeal"><path fill="#69ffc3" d="M-3 -8H3V-3H8V3H3V8H-3V3H-8V-3H-3Z"/></g>
  <g id="mapPower"><path fill="#e0b3ff" d="M-1 -9H7L1 -1H7L-6 10L-2 2H-8Z"/></g>
  </defs><rect width="100%" height="100%" fill="url(#mapDots)"/>`
+ for(const r of mountainPaths){
+  const d='M'+r.points.map(v=>x(v.x)+' '+z(v.z)).join('L'),w=r.width*5
+  svg+=`<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+   <path d="${d}" stroke="#513d2c" stroke-width="${w+2}"/>
+   <path d="${d}" stroke="${standing?.ridge===r?'#bf8e54':'#906d49'}" stroke-width="${w}"/>
+   <path d="${d}" stroke="#f5ce92" stroke-width="2"/></g>`
+ }
  // Draw threads underneath opaque platforms so only the spans across open air remain.
  for(const route of routes){
   for(let i=0;i<route.length;i++){
@@ -2383,7 +2549,7 @@ function mapView(){
  const info=`<div class="mapInfo">
   <div id="mapSpot" aria-live="polite"></div>
   <div class="trailKey">${trails}</div>
-  <div class="mapMarks"><span>▲ 現在地</span><span style="color:#ff8772">● 敵</span><span style="color:#75fafe">┄ 谷越え</span><span style="color:#69ffc3">✚ 回復</span><span style="color:#dfbcff">ϟ 攻撃強化</span><span style="color:#ffbe72">◎ 鉤回復</span></div>
+  <div class="mapMarks"><span>▲ 現在地</span><span style="color:#ff8772">● 敵</span><span style="color:#75fafe">┄ 谷越え</span><span style="color:#f5ce92">━ 山道</span><span style="color:#69ffc3">✚ 回復</span><span style="color:#dfbcff">ϟ 攻撃強化</span><span style="color:#ffbe72">◎ 鉤回復</span></div>
   <p>${sector()===3?'山頂では広場の地面や岩にも鉤を打てます。':'23 m以内の壁や足場を狙い、'+(touch?'「風の鉤」':'E または右クリック')+' で移動。'+(area?'オレンジの「!」は乗ると崩れる薄氷です。':'金色の輪では、すぐ次の鉤を使えます。')}</p>
   ${button('leaveMap','ゲームに戻る',true)}
  </div>`
@@ -2394,9 +2560,9 @@ function mapView(){
   const node=$('mapSpot')
   node.style.setProperty('--ink',ink(p))
   const gift=p.life?(p.gone?'復元中':p.life+'秒で崩落'):p.gift&&!p.taken?(p.gift==='hp'?'HP＋30':'攻撃力＋35%'):''
-  const note=p.arena||p.bridge?'足場を選択して目的地を設定':[
+  const note=p.ridge||p.arena||p.bridge?'足場を選択して目的地を設定':[
    p===standing&&ground?'現在地':(waypoint===p?'◆ 目的地 ':'輪まで直線 ')+Math.ceil(camera.position.distanceTo(p.hook))+' m',
-   gift||(p.relay?'鉤を即回復':p.needsHook?'次は谷越え':'')
+   gift||(p.next?.y<p.y?'次は下り':p.next?.y-p.y>8?'次は急登':p.relay?'鉤を即回復':p.needsHook?'次は谷越え':'')
   ].filter(Boolean).join('　')
   node.innerHTML=`<div><strong>${title(p)}</strong><b>${height(p)} m</b></div><small>${note}</small>`
   for(const [i,t] of tiles.entries())$('tile'+i).setAttribute('aria-pressed',String(t===p))
@@ -2414,7 +2580,7 @@ function mapView(){
    focus(tiles[+e.target.dataset.tile])
   }
  }
- focus(waypoint||(tiles.includes(standing)?standing:arenas[sector()]),false)
+ focus(standing?.ridge&&ground?standing:waypoint||(tiles.includes(standing)?standing:arenas[sector()]),false)
  $('leaveMap').onclick=resume
 }
 $('routeMap').innerHTML=icon('map')+' 地図'+(touch?'':' <kbd>M</kbd>')
@@ -2438,7 +2604,7 @@ function routeHud(){
   project(marker,plan.tip)
  }
  const current=sector()
- let area=guide?trailNames[guide.route]:standing?.bridge?'吊り橋':zones[current]
+ let area=guide?trailNames[guide.route]:standing?.ridge?'山道':standing?.bridge?'吊り橋':zones[current]
  let c=guide?lanes[guide.route]:'#ffda69'
  let left=enemies.length
  let goal=current<stage?'通過済みの区間':current===3?'頂の敵を倒す':left?'戦いながら登る':'次の岩場を選ぶ'
@@ -2461,13 +2627,16 @@ function routeHud(){
  else if(climb)hint='<div id="climbMeter"><span>登り切るまで　'+max(0,climb.y-P.pos.y).toFixed(1)+' m</span><div class="bar"><i style="background:#6fffe3;width:'+floor(100*P.stamina/P.cap)+'%"></i></div></div>'
  else if(near)hint=P.stamina<(near.y-P.pos.y)/3.55*42+1?'足場でスタミナを回復しよう':'<kbd>'+space+'</kbd>　長押しで壁を登る'
  else if(!ground&&P.air)hint='<kbd>'+space+'</kbd>　もう一度押して二段ジャンプ'
+ else if(standing?.ridge)hint='山道　赤白の杭を目印に歩いて渡れる'
  else if(guide?.next.arena)hint='山頂方向の広場へ進もう'
  else if(guide?.gift&&!guide.taken)hint=guide.gift==='hp'?'緑の泉で体力を回復':'紫の結晶で攻撃力アップ'
  else if(waypoint&&pick===waypoint)hint='<kbd>'+help+'</kbd>　目的地へ'
  else if(guide?.needsHook){
   const next=guide.next
   const d=camera.position.distanceTo(next.hook)
-  hint=pick?'<kbd>'+help+'</kbd>　'+(plan.free?(plan.hang?'壁につかまる':'狙った地点へ'):pick.relay?'金色の輪で鉤をすぐ回復':'風の鉤で移動'):d>reachLimit?'矢印の方向へ　縁から輪を狙おう':'輪に照準を合わせて <kbd>'+help+'</kbd>'
+  if(next.y<guide.y&&pick!==next)hint='崖の縁から下の足場を狙おう'
+  else if(!pick&&next.y-guide.y>8)hint='急な岩壁　上端か金色の輪に <kbd>'+help+'</kbd>'
+  else hint=pick?'<kbd>'+help+'</kbd>　'+(plan.free?(plan.hang?'壁につかまる':'狙った地点へ'):pick.relay?'金色の輪で鉤をすぐ回復':'風の鉤で移動'):d>reachLimit?'矢印の方向へ　縁から輪を狙おう':'輪に照準を合わせて <kbd>'+help+'</kbd>'
  }
  else if(stage===0&&elapsed<5&&!cleared)hint=touch?'右側をドラッグで照準　射撃を長押し':'<kbd>W A S D</kbd>　移動　　 <kbd>左クリック</kbd>　連射'
  else if(standing?.arena&&current<3&&(cleared||current<stage))hint=abs(P.pos.x)>11&&pick?.outer?'<kbd>'+help+'</kbd>　'+trailNames[pick.route]+'へ':(touch?'地図':'<kbd>M</kbd> 地図')+'で目的地を選択　／　左右の輪で外周へ'
@@ -2475,6 +2644,6 @@ function routeHud(){
  else if(guide?.lane===1&&!pick)hint='離れた岩塔へは <kbd>'+help+'</kbd> で移動'
  else if(plan?.free&&(cleared||current<stage))hint=plan.hang?'壁につかまり、<kbd>'+space+'</kbd> 長押しで登る':'狙った地点へ <kbd>'+help+'</kbd>'
  else if(pick?.relay)hint='<kbd>'+help+'</kbd>　金色の輪で連続移動'
- if(!climb&&!near&&left&&!cleared&&!document.pointerLockElement&&!touch&&mode==='play'&&fallback)hint='ドラッグで視点移動　／　F で射撃'
+ if(!breaking&&!climb&&!near&&left&&!cleared&&!document.pointerLockElement&&!touch&&mode==='play'&&fallback)hint='ドラッグで視点移動　／　F で射撃'
  html('hint',hint)
 }
