@@ -138,7 +138,10 @@ function landscape(g,center,width,height,res){
  float f=1.-exp(-(.007+max(0.,-ray.y)*.00053)*max(0.,dist-5.));
  vec3 mist=mix(vec3(.378,.71,.96),vec3(.91,.351,.52),evening);
  mist=mix(mist,vec3(1.,.87,.59),min(1.,exp(-3.7*s)+.7*smoothstep(7.,34.,-ray.y)));
- c=mix(c,mist,f*.92);
+ // Let deep rock and snow merge into a common, drifting cloud sea below.
+ float valley=smoothstep(17.,45.,-ray.y+(n.z-.5)*6.);
+ vec3 cloud=mix(vec3(.94,.955,.99),vec3(1.,.74,.58),evening);
+ c=mix(mix(c,mist,f*.92),cloud,valley*.93);
  c+=vec3(1.,.628,.247)*exp(-5.3*s)*smoothstep(2.,44.,dist)*.24;
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
@@ -628,8 +631,8 @@ function mountainTrail(p){
    const band=[-1,-.82,-side,0,side,.82,1].map((s,i)=>at(t,i===0||i===6?-.08:0,w*s).toArray())
    if(prev)for(let k=0;k<6;k++){
     const c=C(k===2||k===3?gravel:grass).multiplyScalar(R(.87,1.08))
-    tri(prev[k],band[k],band[k+1],c)
-    tri(prev[k],band[k+1],prev[k+1],c.multiplyScalar(R(.9,1.08)))
+    tri(prev[k],band[k+1],band[k],c)
+    tri(prev[k],prev[k+1],band[k+1],c.multiplyScalar(R(.9,1.08)))
    }
    for(const [i,s] of [[0,-1],[6,1]]){
     if(prev){
@@ -650,7 +653,7 @@ function mountainTrail(p){
    const t=R(.07,.92),z=R(-.82,.82)*w
    const color=C(abs(z)<w*.5?gravel:grass).multiplyScalar(R(.63,1.34))
    const size=R(.018,.13)
-   tri(at(t,.015,z-size).toArray(),at(t+.23/n,.015,z).toArray(),at(t,.015,z+size).toArray(),color)
+   tri(at(t,.015,z-size).toArray(),at(t,.015,z+size).toArray(),at(t+.23/n,.015,z).toArray(),color)
   }
  })
  // Red and white waymarks continue over the saddle, even against snow.
@@ -722,7 +725,7 @@ function pointOfInterest(p){
  if(p.needsHook&&(p.back-p.next.front>10||!p.outer&&p.next.y<p.y)){
   p.frontHook=p.hook
   p.returnHook=V(p.anchor,p.y+1.34,p.back-.12)
-  for(let k of [-1,1])rod(world,0xd88b32,V(p.anchor+k*.36,p.y,p.back+.22),V(p.anchor+k*.2,p.y+.84,p.back-.12),.08)
+  if(p.next.y>=p.y)for(let k of [-1,1])rod(world,0xd88b32,V(p.anchor+k*.36,p.y,p.back+.22),V(p.anchor+k*.2,p.y+.84,p.back-.12),.08)
  }
  p.eye.position.copy(p.hook);level.add(p.eye)
  if(p.outer&&!p.across){
@@ -878,6 +881,37 @@ function iceTick(dt){
   }
  }
 }
+// Fractured rock below the ledges runs down into the cloud layer. Keep the
+// playable edge flush with the collider and widen only deep in the valley.
+function cliffBase(p,stone){
+ const saved=seed,{x,y,z,w,d}=p
+ const outline=[]
+ for(const [dx,dz,length] of [[1,0,w],[0,1,d],[-1,0,w],[0,-1,d]]){
+  const n=Math.ceil(length/2.2)
+  for(let i=0;i<n;i++){
+   const u=-1+2*(i+(i?R(-.27,.27):0))/n
+   outline.push([dx*u+dz,dz*u-dx,R(.63,1.4)])
+  }
+ }
+ const low=C(p.y>=44?0x52658b:0x524964)
+ tris(world,triangle=>{
+  let above
+  for(const [depth,extra] of [[.29,.006],[1,.07],[3,.13],[7,.18],[14,.82],[22,3.32],[35,11],[54,24],[84,34]]){
+   const row=outline.map(([u,v,fan])=>{
+    const r=extra*fan*R(.71,1.19)
+    return [x+u*(w/2+r),y-depth*(depth<1?1:R(.86,1.14)),z+v*(d/2+r)]
+   })
+   if(above)for(let i=0;i<row.length;i++){
+    const n=(i+1)%row.length
+    const color=C(pick(stone)).lerp(low,lim((depth-2)*.028,0,.86)).multiplyScalar(R(.75,1.1))
+    triangle(above[i],above[n],row[i],color)
+    triangle(above[n],row[n],row[i],color.multiplyScalar(R(.74,1.21)))
+   }
+   above=row
+  }
+ })
+ seed=saved
+}
 function garden(p){
  const {x,y,z,w,d,arena,front,back}=p,left=x-w/2,right=x+w/2
  const iceField=y>=44,autumn=y<20
@@ -885,7 +919,7 @@ function garden(p){
  const top=iceField?0xd4eef9:p.outer?(p.lane<0?0x78be88:0x9994d7):autumn?0xd2b543:0x8db94e
  const grass=iceField?[0xa8cade,0xdeefff,0x97b4c7]:autumn?[0xeb9c22,0xe7b626,0xf8b027,0xe57319,0xffd739,0xc8811d]:[0xa7d52e,0x87bb32,0x4bb248,0xe2db4b]
  const dirt=iceField?0xb4d3e5:autumn?0xd9994a:0xc79c57
- box(world,0x444564,x,y-25.17,z,w-.01,49.62,d)
+ cliffBase(p,stone)
  // Faceted, slanting stone strata. The last few cm remain inside the collision hull.
  function stoneFace(cx,cy,cz,W,H,D,c,bevel=.19){
  let b=min(bevel,H*.24),l=cx-W/2,r=cx+W/2
