@@ -1398,7 +1398,7 @@ function clearWave(){
  P.hp=min(P.max,P.hp+30);P.ammo=P.mag;P.reload=0
  showPerks()
 }
-let standing,flight,grappleTarget,ledgeNormal=V(0,0,1),readyToJump=false
+let standing,flight,gripHold,grappleTarget,ledgeNormal=V(0,0,1),readyToJump=false
 const wire=rod(level,0x64ffed,V(),V(0,1,0),.026,.011,6,false)
 wire.visible=false
 function windRing(){
@@ -1417,8 +1417,8 @@ function sentry(p){
  spawn(p.anchor+(p.x>0?-1.9:1.9),p.y+2.4,p.front-2.05,(p.order/2+stage+1)%2,true)
  enemies.at(-1).cd=1.58
 }
-function reach(p){
- if(standing===p){if(p.relay&&P.hook>0)P.hook=0;return}
+function reach(p,restore=true){
+ if(standing===p)return
  standing=p;P.air=true
  if(p.bridge)return
  if(p.arena&&p.stage===stage+1){
@@ -1428,7 +1428,7 @@ function reach(p){
   notify(zones[stage]+'　＋30 HP')
  }else if(onRoute(p)){
   if(p===waypoint)waypoint=null
-  if(p.relay){
+  if(p.relay&&restore){
    if(P.hook>0){ping(1174);burst(P.pos,gold,8)}
    P.hook=0
   }
@@ -1486,6 +1486,14 @@ function makeArc(p){
  return {p,src,end,kneepoint,height,duration,t:0}
 }
 function arcPoint(a,u,v){
+ if(a.free&&!a.kneepoint){
+  // Bias the apex towards the higher ledge so dropping to a lower floor clears its rim.
+  const t=u*(2-u)
+  v.lerpVectors(a.src,a.end,t)
+  const h=a.end.y-a.src.y
+  v.y=a.src.y+h*(h<0?t*t:1-(1-t)**2)+4*a.lift*t*(1-t)
+  return v
+ }
  if(u<.66){
   let t=u/.66
   v.lerpVectors(a.src,a.kneepoint,t)
@@ -1510,42 +1518,116 @@ const reachLimit=23
 // A gold relay opens the next shot as the rope swings above the lip.
 // Re-aiming in that window redirects the flight without a forced stop.
 function canChain(){
- return flight&&flight.p.relay&&flight.t>=flight.duration*.6
+ return flight&&!flight.free&&flight.p.relay&&flight.t>=flight.duration*.6
 }
 function selectHook(){
  if(flight&&!canChain()||stage===3)return null
- let best=null,score=touch?.935:.963
+ let best=null,score=0
  for(let p of ledges){
   if(!onRoute(p)||p===flight?.p||(standing===p&&ground)||p.y-P.pos.y>10.7||p.y-P.pos.y< -11)continue
   let rel=p.hook.clone().sub(camera.position),d=rel.length()
   if(d<1.12||d>reachLimit)continue
-  let rank=rel.normalize().dot(dir)-d*.00026
+  let alignment=rel.normalize().dot(dir)
+  // Only snap inside the painted ring, leaving adjacent rock independently aimable.
+  if(alignment<0||d*d*(1-alignment*alignment)>(p.relay?.79:.62)**2*(touch?1.45:1))continue
+  let rank=alignment-d*.00026
   if(rank<=score||block(camera.position,rel,d)<d-.32||!hasRoom(makeArc(p)))continue
   best=p;score=rank
  }
  return best
 }
+// Rings are optional. A surface shot uses the first contact along the camera ray.
+// Keep the cable tip, the body's offset and the landing position independent.
+function surfaceArc(){
+ const eye=camera.position
+ const ray=aim.set(eye,dir)
+ let hit=null,box=null,p=null,distance=reachLimit+.0001
+ const test=(b,owner)=>{
+  const point=ray.intersectBox(b,tmp)
+  if(!point)return
+  const d=eye.distanceTo(point)
+  if(d>=distance)return
+  hit=point.clone();distance=d;box=b;p=owner
+ }
+ for(const tile of terrain)test(tile.bounds,tile)
+ for(const rock of walls)test(rock,null)
+ if(!hit||distance<.8)return null
+ if(!p)p=arenas.find(a=>abs(a.y-box.min.y)<.001&&hit.z>=a.back&&hit.z<=a.front)
+ if(!p||p.stage>stage+1||p.stage<stage||p.stage===stage&&!p.arena&&p.y<arenas[stage].y-4.9)return null
+ const src=P.pos.clone(),end=hit.clone(),normal=V()
+ const top=box.max.y
+ const isTop=abs(top-hit.y)<.0001&&dir.y<0
+ const wall=box===p.bounds&&!p.bridge
+ const hang=!isTop&&wall&&top-hit.y>1.55
+ const inset=.39
+ if(isTop){
+  normal.y=1
+ }else{
+  for(const axis of ['x','z']){
+   if(abs(hit[axis]-box.min[axis])<.0001&&dir[axis]>0){normal[axis]=-1;break}
+   if(abs(hit[axis]-box.max[axis])<.0001&&dir[axis]<0){normal[axis]=1;break}
+  }
+  if(!normal.lengthSq())return null
+ }
+ for(const axis of ['x','z'])end[axis]=lim(hit[axis],box.min[axis]+inset,box.max[axis]-inset)
+ end.y=top
+ let knee=null
+ if(hang){
+  // Leave room between the camera and the face, even below an overhanging rim.
+  end.y=hit.y-1.15
+  const axis=normal.x?'x':'z'
+  end[axis]=hit[axis]+normal[axis]*.74
+  for(const other of terrain){
+   if(other.y<=hit.y&&end.x>other.bounds.min.x-.25&&end.x<other.bounds.max.x+.25&&end.z>other.back-.25&&end.z<other.front+.25)
+    end.y=max(end.y,other.y)
+  }
+ }else if(!isTop){
+  // Move to the aimed edge, then vault a short distance inwards along its normal.
+  const axis=normal.x?'x':'z'
+  end[axis]=hit[axis]-normal[axis]*min(.83,(box.max[axis]-box.min[axis])*.48)
+  knee=end.clone()
+  knee[axis]=hit[axis]+normal[axis]*.54
+ }
+ if(end.distanceTo(src)<.71)return null
+ const lift=min(1.65,.18+distance*.073)
+ const arc={p,src,end,tip:hit,normal,free:true,hang,kneepoint:knee,height:max(src.y,end.y)+lift,
+  lift,duration:lim(.17+distance*.026,.25,.8),t:0}
+ if(!hasRoom(arc))return null
+ return arc
+}
+function grapplePlan(){
+ if(flight&&!canChain())return null
+ const ring=selectHook()
+ if(!ring)return surfaceArc()
+ return Object.assign(makeArc(ring),{tip:ring.hook.clone()})
+}
 function grapple(){
  if(mode!=='play'||flight&&!canChain())return
  if(P.hook>0&&!canChain()){notify('風の鉤　あと '+P.hook.toFixed(1)+' 秒',.85);return}
  orient()
- let p=selectHook()
- if(!p){
-  if(!flight)notify(stage===3?'山頂では二段ジャンプと回避を使おう':'23m以内の輪を狙おう　遠ければ縁まで移動',1.4)
+ const plan=grapplePlan()
+ if(!plan){
+  if(!flight)notify('23m以内の岩壁・足場・輪を狙おう',1.25)
   return
  }
  const relay=!!flight
  if(relay&&waypoint===flight.p)waypoint=null
- flight=makeArc(p);P.hook=P.hookMax;P.inv=max(P.inv,.29)
- P.vy=P.dash=0;ground=false;near=climb=null;P.tired=false
- sentry(p);windRing();ping(relay?1308:873)
+ flight=plan;gripHold=null;P.hook=P.hookMax*(plan.free?.58:1);P.inv=max(P.inv,.29)
+ P.vy=P.dash=0;ground=false;near=climb=null;P.tired=false;lean=0
+ sentry(plan.p);windRing();ping(relay?1308:873)
+ burst(plan.tip,ice,6,.46)
  if(relay){burst(P.pos,gold,10);notify('空中連結！',.7)}
 }
+const contact=mesh(level,cache('hookContact',()=>new T.OctahedronGeometry(.13)),0xbaffff,0,0,0,1,1,1,false)
+contact.visible=false
 function lineTick(){
- wire.visible=!!flight
- if(!flight)return
- let source=V(-.28,-.25,-.53).applyQuaternion(camera.quaternion).add(camera.position)
- let target=flight.p.hook,delta=target.clone().sub(source)
+ const cast=flight||gripHold
+ contact.visible=wire.visible=!!cast
+ if(!cast)return
+ const source=V(-.28,-.25,-.53).applyQuaternion(camera.quaternion).add(camera.position)
+ const target=cast.tip,delta=target.clone().sub(source)
+ contact.position.copy(target).addScaledVector(cast.normal||V(),.055)
+ contact.rotation.y=time*6
  wire.position.lerpVectors(source,target,.5);wire.scale.y=delta.length()
  wire.quaternion.setFromUnitVectors(V(0,1,0),delta.normalize())
 }
@@ -1562,7 +1644,7 @@ function moveAxis(k,delta){
  if(delta) {for(let p of terrain)push(p.bounds);for(let w of walls)push(w)}
 }
 function resetView(){
- lean=0;yaw=0;pitch=.075;P.vy=0;climb=near=flight=grappleTarget=null;wire.visible=false
+ lean=0;yaw=0;pitch=.075;P.vy=0;climb=near=flight=gripHold=grappleTarget=null;contact.visible=wire.visible=false
  P.dash=0;ground=true;P.pos.copy(spawnPos);P.stamina=P.cap;P.tired=false;P.inv=1.4;P.air=true
  P.hook=0;P.quick=false;P.wait=0;jumpWas=!!keys.Space;readyToJump=false
 }
@@ -1586,10 +1668,30 @@ function movement(dt){
   let u=min(1,flight.t/flight.duration)
   arcPoint(flight,u,v)
   if(u>=1){
-   let p=flight.p;flight=null;P.vy=0;ground=true;P.air=true;P.stamina=P.cap;reach(p);windRing()
+   const a=flight;flight=null;P.vy=0;P.air=true
+   if(a.hang){
+    gripHold=a;ledgeNormal=a.normal;P.hook=min(P.hook,.32)
+    gravel(.65)
+   }else{
+    ground=true;P.stamina=P.cap;reach(a.p,!a.free);windRing()
+   }
   }
   P.quick=false
   return
+ }
+ if(gripHold){
+  const {p,normal}=gripHold
+  if(P.quick){
+   // Kick off under player control, with a second jump still available.
+   gripHold=null;P.quick=false;P.vy=8.2;P.air=true;P.hook=0
+   P.dashdir=normal.clone();P.dash=.13;windRing()
+  }else if(keys.Space&&P.stamina>1){
+   climb=p;ledgeNormal=normal;gripHold=null;P.grab=0;P.dash=0;sway=0
+  }else{
+   P.stamina=max(0,P.stamina-dt*12)
+   if(P.stamina>0)return
+   gripHold=null;P.tired=true;notify('スタミナ切れ！　足場で休もう')
+  }
  }
  if(P.quick&&P.cool<=0&&!climb){
   P.cool=2.1;P.dash=.18;P.dashdir=motion.length()>.1?motion.normalize():V(0,0,-1).applyAxisAngle(V(0,1,0),yaw)
@@ -1709,7 +1811,7 @@ function viewTick(){
  grip.position.set((climb?-.274:-.205)*n,climb?-.072+.188*sin(sway):-.506-load*.26,climb?-.618+.084*cos(sway):-.933)
  grip.rotation.set(climb?.48:0,climb?.25:-.56,climb?-.35:.9)
  if(!climb)grip.position.x=.26*n
- if(flight){grip.position.set(-.245*n,-.235,-.59);grip.rotation.set(-.3,.32,-.54)}
+ if(flight||gripHold){grip.position.set(-.245*n,-.235,-.59);grip.rotation.set(-.3,.32,-.54)}
  spark.position.copy(tool.position).add(V(0,.025,-.86).applyQuaternion(tool.quaternion));spark.visible=r>.052;spark.scale.setScalar(.78+r*4)
 }
 function tick(dt){
@@ -1843,7 +1945,7 @@ function overlay(m,label,heading,body,width=29){
 }
 function button(id,label,em=false){return '<button id="'+id+'" class="action '+(em?'primary':'')+'">'+label+'</button>'}
 function home(){
- wire.visible=false;flight=null;waypoint=null;
+ contact.visible=wire.visible=false;gripHold=flight=null;waypoint=null;
  if(windLevel)windLevel.gain.setTargetAtTime(0,ac.currentTime,.1)
  mode='menu';quality=1;$('modal').hidden=$('hud').hidden=true;$('menu').hidden=$('tools').hidden=false
  level.visible=false;title.visible=true;record();resize()
@@ -1867,9 +1969,9 @@ function start(){
 if(location.protocol!=='file:')$('intro').insertAdjacentHTML('beforeend','<a style="color:white;text-shadow:0 1px 4px #000" href="./Skybreak.zip" download="Skybreak.zip">オフライン版を保存（ZIP）</a>')
 const download='<a href="./Skybreak.zip" download="Skybreak.zip" id="download">オフライン版を保存（ZIP）</a>'
 function guide(back){
- let lines=touch?[['地図 / 風の鉤','地図 / 輪を狙って風の鉤'],['移動','左スティック'],['視点移動','右側をドラッグ'],['連射','射撃を長押し'],['ジャンプ / 壁登り','跳・登 / 壁の前で長押し'],['回避 / 敵弾を消す','回避 / 衝撃波']]:[['地図 / 風の鉤','M　/　E または右クリック'],['移動 / 視点','W A S D　/　マウス'],['射撃（長押しで連射）','左クリック'],['チャージ','R'],['ジャンプ / 壁登り','Space / 壁の前で長押し'],['回避ダッシュ','Shift'],['衝撃波で敵弾を消す','Q'],['一時停止','Esc / P']]
+ let lines=touch?[['地図 / 風の鉤','地図 / 壁や足場に風の鉤'],['移動','左スティック'],['視点移動','右側をドラッグ'],['連射','射撃を長押し'],['ジャンプ / 壁登り','跳・登 / 壁の前で長押し'],['回避 / 敵弾を消す','回避 / 衝撃波']]:[['地図 / 風の鉤','M　/　E または右クリック'],['移動 / 視点','W A S D　/　マウス'],['射撃（長押しで連射）','左クリック'],['チャージ','R'],['ジャンプ / 壁登り','Space / 壁の前で長押し'],['回避ダッシュ','Shift'],['衝撃波で敵弾を消す','Q'],['一時停止','Esc / P']]
  let s=lines.map(([a,b])=>'<div class="row">'+a+'<kbd>'+b+'</kbd></div>').join('')
- let text='<p>空中で再度ジャンプすると二段ジャンプ。谷では縁から23m以内の輪を狙おう。金色の輪なら着地直前から次の鉤を使えます。地図の足場を選ぶと目的地を表示。もう一度選ぶと解除。<br>赤い線はオオカミの突進予告。横にかわそう。猛禽は3連射、山頂の主はHP半分から攻撃が激しくなります。敵を一掃すると強化を獲得！</p>'
+ let text='<p>空中で再度ジャンプすると二段ジャンプ。23m以内の壁や足場に鉤を打てます。上端を狙えば乗り越え、低い位置なら壁につかまります。回避で壁を蹴り、金色の輪からは空中で次の鉤へ。地図の足場を選ぶと目的地を表示。もう一度選ぶと解除。<br>赤い線はオオカミの突進予告。横にかわそう。猛禽は3連射、山頂の主はHP半分から攻撃が激しくなります。敵を一掃すると強化を獲得！</p>'
  overlay(back==='home'?'menu':'guide','HOW TO PLAY','操作方法',s+text+button('back','戻る',true)+(location.protocol==='file:'?'':download),32)
  $('back').onclick=back==='home'?home:pause
 }
@@ -2123,7 +2225,7 @@ function mapView(){
   <div id="mapSpot" aria-live="polite"></div>
   <div class="trailKey">${trails}</div>
   <div class="mapMarks"><span>▲ 現在地</span><span style="color:#ff8772">● 敵</span><span style="color:#75fafe">┄ 谷越え</span><span style="color:#69ffc3">✚ 回復</span><span style="color:#dfbcff">ϟ 攻撃強化</span><span style="color:#ffbe72">◎ 鉤回復</span></div>
-  <p>${stage===3?'山頂では二段ジャンプと回避で敵の攻撃をかわそう。':'23 m以内の輪を狙い、'+(touch?'「風の鉤」':'E または右クリック')+' で移動。金色の輪に着地すると、すぐ次の鉤を使えます。'}</p>
+  <p>${stage===3?'山頂では広場の地面や岩にも鉤を打てます。':'23 m以内の壁や足場に照準を合わせ、'+(touch?'「風の鉤」':'E または右クリック')+' で移動。金色の輪に着地すると、すぐ次の鉤を使えます。'}</p>
   ${button('leaveMap','ゲームに戻る',true)}
  </div>`
  overlay('atlas','TRAIL MAP　/　0'+(area+1),'登山マップ','<div class="mapGrid">'+svg+info+'</div>',61)
@@ -2162,16 +2264,19 @@ function routeHud(){
  let v=P.pos,space=touch?'跳・登':'Space',hotkey=touch?'風の鉤':'E',hint=''
  let guide=ground&&standing&&!standing.arena&&!standing.bridge?standing:null
  updateBearing(guide)
- let pick=grappleTarget=selectHook()
+ const plan=grapplePlan()
+ let pick=grappleTarget=plan?.p
  marker.hidden=true
  let help=touch?'風の鉤':'E / 右クリック'
- if(pick){
- const d=Math.ceil(camera.position.distanceTo(pick.hook))
- let wait=P.hook>0&&!canChain(),col=wait?'#d7d7e5':pick.relay?'#ffd55c':'#70fff4'
- marker.style.color=col
- let label='<i></i><span>'+(wait?P.hook.toFixed(1)+' s':hotkey+'　'+d+' m')+'</span>'
- if(marker.last!==label)marker.innerHTML=marker.last=label
- project(marker,pick.hook)
+ if(plan){
+  const d=Math.ceil(camera.position.distanceTo(plan.tip))
+  const wait=P.hook>0&&!canChain(),golden=!plan.free&&pick.relay
+  const action=plan.hang?'壁つかみ':plan.free?'移動':golden?'連結':''
+  marker.classList.toggle('surface',!!plan.free)
+  marker.style.color=wait?'#cfd7e4':golden?'#ffd55c':'#70fff4'
+  const label='<i></i><span>'+(wait?P.hook.toFixed(1)+' s':hotkey+' '+action+' '+d+' m')+'</span>'
+  if(marker.last!==label)marker.innerHTML=marker.last=label
+  project(marker,plan.tip)
  }
  let area=guide?trailNames[guide.route]:standing?.bridge?'吊り橋':zones[stage]
  let c=guide?lanes[guide.route]:'#ffda69'
@@ -2179,13 +2284,14 @@ function routeHud(){
  let goal=stage===3?'頂の敵を倒す':left?'戦いながら登る':'次の岩場を選ぶ'
  html('objective','<strong style="color:'+c+'">0'+(stage+1)+'　/　'+area+'</strong>'+goal+(left?'　敵 '+left+' 体':'')+(P.power>0?'<small>攻撃力 ＋35%　'+Math.ceil(P.power)+'s</small>':''))
  const skill=(name,cd,symbol,key)=>'<b class="'+(cd>0?'cool':'')+'">'+icon(symbol)+(cd>0?cd.toFixed(1)+' s':name)+(touch?'':' <kbd>'+key+'</kbd>')+'</b>'
- html('skill',skill('回避',P.cool,'wind','Shift')+(stage!==3?skill('風の鉤',canChain()?0:P.hook,'hook','E'):'')+skill('衝撃波',P.nova,'bolt','Q'))
+ html('skill',skill('回避',P.cool,'wind','Shift')+skill('風の鉤',canChain()?0:P.hook,'hook','E')+skill('衝撃波',P.nova,'bolt','Q'))
  if(touch){
- $('hook').hidden=stage===3
+ $('hook').hidden=false
  $('hook').classList.toggle('locked',!!pick&&(P.hook<=0||!!canChain()))
  html('hook',P.hook>0&&!canChain()?P.hook.toFixed(1)+'s':'風の鉤')
  }
- if(flight)hint=canChain()&&pick?'<kbd>'+help+'</kbd>　空中で次の輪へ':''
+ if(gripHold)hint='<kbd>'+space+'</kbd> 長押しで登る　<kbd>'+(touch?'回避':'Shift')+'</kbd> 壁を蹴る'
+ else if(flight)hint=canChain()&&pick?'<kbd>'+help+'</kbd>　空中で次の位置へ':''
  else if(climb)hint='<div id="climbMeter"><span>登り切るまで　'+max(0,climb.y-P.pos.y).toFixed(1)+' m</span><div class="bar"><i style="background:#6fffe3;width:'+floor(100*P.stamina/P.cap)+'%"></i></div></div>'
  else if(near)hint=P.stamina<(near.y-P.pos.y)/3.55*42+1?'足場でスタミナを回復しよう':'<kbd>'+space+'</kbd>　長押しで壁を登る'
  else if(!ground&&P.air)hint='<kbd>'+space+'</kbd>　もう一度押して二段ジャンプ'
@@ -2195,12 +2301,13 @@ function routeHud(){
  else if(guide?.needsHook){
   const next=guide.next
   const d=camera.position.distanceTo(next.hook)
-  hint=pick?'<kbd>'+help+'</kbd>　'+(pick.relay?'金色の輪で鉤をすぐ回復':'風の鉤で移動'):d>reachLimit?'矢印の方向へ　縁から輪を狙おう':'輪に照準を合わせて <kbd>'+help+'</kbd>'
+  hint=pick?'<kbd>'+help+'</kbd>　'+(plan.free?(plan.hang?'壁につかまる':'狙った地点へ'):pick.relay?'金色の輪で鉤をすぐ回復':'風の鉤で移動'):d>reachLimit?'矢印の方向へ　縁から輪を狙おう':'輪に照準を合わせて <kbd>'+help+'</kbd>'
  }
  else if(stage===0&&elapsed<5&&!cleared)hint=touch?'右側をドラッグで照準　射撃を長押し':'<kbd>W A S D</kbd>　移動　　 <kbd>左クリック</kbd>　連射'
  else if(standing?.arena&&stage<3&&cleared)hint=abs(P.pos.x)>11&&pick?.outer?'<kbd>'+help+'</kbd>　'+trailNames[pick.route]+'へ':(touch?'地図':'<kbd>M</kbd> 地図')+'で目的地を選択　／　左右の輪で外周へ'
- else if(checkpoint===0&&elapsed<19)hint='輪を狙って <kbd>'+help+'</kbd>　または壁の前で <kbd>'+space+'</kbd> 長押し'
+ else if(checkpoint===0&&elapsed<19)hint='壁や足場を狙って <kbd>'+help+'</kbd>　または壁の前で <kbd>'+space+'</kbd> 長押し'
  else if(guide?.lane===1&&!pick)hint='離れた岩塔へは <kbd>'+help+'</kbd> で移動'
+ else if(plan?.free&&stage<3&&cleared)hint=plan.hang?'壁につかまり、<kbd>'+space+'</kbd> 長押しで登る':'狙った地点へ <kbd>'+help+'</kbd>'
  else if(pick?.relay)hint='<kbd>'+help+'</kbd>　金色の輪で連続移動'
  if(!climb&&!near&&!cleared&&!document.pointerLockElement&&!touch&&mode==='play'&&fallback)hint='ドラッグで視点移動　／　F で射撃'
  html('hint',hint)
