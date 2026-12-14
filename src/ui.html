@@ -98,16 +98,65 @@ a{color:#c6daec;font-size:.78rem;display:inline-block;margin-top:1.15rem;text-un
 .way{font:bold .8rem sans-serif;text-align:center;white-space:nowrap}
 .way i{display:block;border:2px solid currentColor;transform:rotate(45deg);height:2rem;width:2rem;box-shadow:0 0 .3rem #082831a6,inset 0 0 .3rem #082831a6}
 .way span{position:absolute;top:50%;left:calc(100% + .75rem);transform:translateY(-50%);background:#081e38da;clip-path:polygon(.26rem 0,100% 0,100% calc(100% - .26rem),calc(100% - .26rem) 100%,0 100%,0 .26rem);padding:.35rem .53rem}
-.mapGrid{display:grid;grid-template-columns:1.35fr 1fr;align-items:center;gap:1.5rem;text-align:left}
-#atlas{width:100%;height:auto;background:linear-gradient(180deg,#101d31,#0d2238);font-family:sans-serif;stroke:none;border-radius:.6rem}
-.trailKey>div{padding:.55rem .87rem;border-left:.2rem solid;background:#ffffff09;margin:.4rem 0}
-.trailKey small{display:block;margin-top:.2rem;color:#eee;font-size:.8rem}
-.mapInfo p{font-size:.83rem}
-.mapInfo button{width:100%;font-size:1.02rem;height:3.1rem}
-.panel:has(#atlas){padding:1.35rem 1.55rem 1.7rem}
-.panel:has(#atlas) h2{margin:.2rem 0 .85rem;font-size:1.35rem}
-@media(max-height:550px) and (orientation:landscape){#atlas{max-height:68vh}.mapGrid{gap:.8rem}.trailKey>div{padding:.31rem .53rem}.mapInfo p{margin:.41rem 0}.mapInfo button{height:2.5rem}.panel:has(#atlas){padding:.8rem}}
-@media(max-aspect-ratio:1/1){#routeMap{padding:.4rem;font-size:.73rem;gap:.23rem}#skill b{padding:.5rem;font-size:.75rem}#touch #hook{right:47%;bottom:24%}#hint{font-size:.74rem;max-width:97vw;white-space:normal;width:max-content}.mapGrid{display:block}#atlas{max-height:42vh}.mapInfo p{margin:.56rem 0}.trailKey{display:flex;gap:.25rem;font-size:.79rem}.trailKey>div{flex:1;padding:.43rem}.trailKey small{font-size:.69rem}.panel:has(#atlas){padding:1rem}#objective{padding-right:1.2rem}}
+.panel:has(#atlas){padding:1.1rem 1.35rem 1.35rem}
+.panel:has(#atlas) .eyebrow,.panel:has(#atlas) h2{display:inline-block;vertical-align:middle}
+.panel:has(#atlas) .eyebrow{font-size:.91rem;margin-right:1rem;padding-right:1rem;border-right:1px solid #abc7e759}
+.panel:has(#atlas) h2{margin:0;font-size:1.25rem}
+.mapGrid{display:grid;grid-template-columns:minmax(0,1fr) 19rem;align-items:center;gap:1.25rem;text-align:left;margin-top:.95rem}
+#atlas{display:block;width:100%;height:auto;max-height:79dvh;background:radial-gradient(ellipse at 51% 78%,#122c49,#09192d);font-family:sans-serif;stroke:none;border-radius:.55rem;box-shadow:0 1px 0 #ffffff1a}
+.mapTile{cursor:pointer;outline:none}
+.mapTile .pad{fill-opacity:.23}
+.mapTile:hover .pad,.mapTile:focus-visible .pad{fill-opacity:.42;stroke-width:2.5}
+.mapTile[aria-pressed=true] .pad{fill-opacity:.44;stroke:#fff;stroke-width:2.7}
+.mapInfo{display:grid;gap:.85rem}
+#mapSpot{padding:.7rem .88rem;background:#081629b8;border-left:.25rem solid var(--ink)}
+#mapSpot>div,.trailKey button{display:flex;justify-content:space-between;align-items:center;color:var(--ink)}
+#mapSpot strong,#mapSpot b{font-size:1.09rem}
+#mapSpot b{font-family:Russo,sans-serif;font-weight:400}
+#mapSpot small{display:block;color:#d4e5f3;font-size:.79rem;margin-top:.27rem}
+.trailKey{display:grid;gap:.19rem}
+.trailKey button{padding:.51rem .8rem .51rem .68rem;background:#ffffff08;gap:.32rem;font-size:.89rem}
+.trailKey button:hover,.trailKey button[aria-pressed=true]{background:#ffffff17}
+.trailKey strong:before{content:"";display:inline-block;background:var(--ink);width:.52rem;height:.52rem;transform:rotate(45deg);vertical-align:middle;margin-right:.7rem}
+.trailKey span{color:#b6cce1;font-size:.79rem}
+.mapMarks{display:grid;grid-template-columns:repeat(3,1fr);gap:.33rem .21rem;font-size:.81rem}
+.mapInfo p{font-size:.82rem;line-height:1.55;margin:0}
+.mapInfo button.action{width:100%;font-size:1rem;height:3rem;margin:0}
+@media(max-height:550px) and (orientation:landscape){
+.panel:has(#atlas){padding:.6rem .9rem .9rem;width:min(95vw,163dvh)!important}
+.panel:has(#atlas) .eyebrow{font-size:1.04rem}
+.mapGrid{gap:.9rem;margin-top:.45rem;grid-template-columns:minmax(0,1fr) 41%}
+#atlas{max-height:81dvh}
+.mapInfo{gap:1.4dvh}
+#mapSpot{padding:.46rem .79rem}
+#mapSpot strong,#mapSpot b{font-size:1.25rem}
+#mapSpot small,.trailKey span,.mapInfo p,.mapMarks{font-size:clamp(9px,2.7dvh,12px)}
+.trailKey button{font-size:clamp(10px,2.9dvh,13px);padding:.9dvh .67rem}
+.mapInfo button.action{font-size:1.18rem;height:3.2rem}
+}
+@media(max-aspect-ratio:1/1){
+#routeMap{padding:.4rem;font-size:.73rem;gap:.23rem}#skill b{padding:.5rem;font-size:.75rem}#touch #hook{right:47%;bottom:24%}#hint{font-size:.74rem;max-width:97vw;white-space:normal;width:max-content}#objective{padding-right:1.2rem}
+.panel:has(#atlas){padding:.76rem}
+.mapGrid{grid-template-columns:1fr;gap:.7rem;margin-top:.65rem}
+#atlas{max-height:49dvh}
+.mapInfo{gap:.57rem}
+#mapSpot{padding:.46rem .79rem}
+#mapSpot small{font-size:.87rem}
+.trailKey{grid-template-columns:1fr 1fr 1fr 1.2fr 1fr;gap:.14rem}
+.trailKey button{padding:.55rem .05rem;justify-content:center;font-size:clamp(10px,2.85vw,13px)}
+.trailKey strong:before{width:.34rem;height:.34rem;margin-right:.3rem}
+.trailKey span{display:none}
+.mapMarks,.mapInfo p{font-size:.88rem}
+}
+
+@media(max-aspect-ratio:1/1) and (max-height:650px){
+.mapGrid,.mapInfo{gap:.39rem}
+#atlas{max-height:46dvh}
+.mapMarks,.mapInfo p{font-size:.8rem}
+}
+#bearing{position:absolute;left:50%;top:11%;transform:translateX(-50%);font-size:.83rem;background:#102038da;padding:.26rem .85rem;white-space:nowrap;clip-path:var(--cut)}
+#bearing span{display:inline-block;margin-right:.5rem;font-size:1.08rem;line-height:1}
+@media(max-aspect-ratio:1/1){#bearing{top:19%;font-size:.75rem}#msg{top:25%;font-size:.87rem;max-width:96vw;white-space:normal;width:max-content}}
 </style></head>
 <body><canvas id="world"></canvas>
 <section id="menu">
