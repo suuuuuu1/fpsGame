@@ -1,0 +1,130 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>SKYBREAK | スカイブレイク</title><link rel="icon" href="data:,">
+<style>
+@font-face{font-family:Russo;src:url(data:font/woff2;base64,@russo-one)}
+@font-face{font-family:Bar;src:url(data:font/woff2;base64,@barlow-condensed)}
+*{box-sizing:border-box;user-select:none;-webkit-user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+:root{--gold:#ffd153;--ice:#66f5eb;--navy:#10203a;--cut:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);font-size:clamp(13px,min(1.3vw,2.25vh),23px)}
+body{margin:0;background:#182842;color:white;font:700 1rem "Noto Sans JP","Yu Gothic",Meiryo,sans-serif;overflow:hidden}
+section,#world,#vignette,#hurt,#marks,#touch{position:absolute;inset:0}
+#world{width:100%;height:100%;display:block}
+[hidden]{display:none!important}svg{width:1.35em;height:1.35em;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vertical-align:middle}
+#menu{background:linear-gradient(90deg,#0b224971,transparent 65%),linear-gradient(0deg,#07173380,transparent 24%)}
+#intro{width:min(46vw,83vh);position:absolute;left:6%;top:47%;transform:translateY(-50%);text-align:center}
+#peak{display:block;width:57%;height:auto;margin:0 auto -2.2%;filter:drop-shadow(0 .25rem 0 #0a2942);stroke:none}
+h1{color:#fffaf0;font:normal min(7.72vw,13.95vh)/1 Russo,sans-serif;letter-spacing:-.065em;transform:skew(-10deg) scaleY(1.12);margin:0;text-shadow:0 .063em #1b3552,0 .08em .08em #0417319c;-webkit-text-stroke:.045em #172d46;paint-order:stroke fill}
+h1 span{color:var(--gold)}
+#sub{display:flex;gap:1rem;align-items:center;justify-content:center;letter-spacing:.48em;font-size:1.12rem;margin:.9rem 0 2.8rem;text-shadow:0 2px 4px #0b2138}
+#sub:after,#sub:before{content:"";width:15%;height:2px;background:linear-gradient(90deg,transparent,#ffdd79)}
+#sub:after{transform:rotate(180deg);margin-left:-.48em}
+button{cursor:pointer;border:none;color:white;font:inherit;background:#112743ed;transition:transform .15s,background-color .15s,filter .15s;display:flex;align-items:center;justify-content:center;gap:.8rem;padding:0;outline-offset:5px}
+button:hover{filter:brightness(1.15);transform:translateY(-2px)}
+button:active{transform:scale(.98)}
+.action{position:relative;font-size:1.12rem;letter-spacing:.12em;margin: .8rem auto 0;width:min(19rem,93%);height:3.45rem;clip-path:var(--cut);border-bottom:3px solid #7798af60}
+.action svg:first-child{position:absolute;left:1.35rem}.action svg:last-child{position:absolute;right:1.1rem;opacity:.8;width:1em}
+.primary{background:linear-gradient(110deg,#ffe17a,#ffc334);color:#17263b;border-bottom:4px solid #e59321;font-size:1.27rem;height:3.9rem;font-weight:900}
+#tools{position:absolute;right:2.4%;top:4%;display:flex;gap:.65rem}
+.icon{width:2.75rem;height:2.75rem;background:#10243fbd;clip-path:var(--cut)}
+#record{position:absolute;bottom:5%;left:4%;display:flex;align-items:center;gap:.8rem;color:#eef8ff;font-size:.86rem;letter-spacing:.08em;text-shadow:0 2px 6px #051121}
+#record svg{color:var(--gold);width:1.6rem;height:1.6rem}
+#record b{color:var(--gold);font:1.5rem Russo}
+#modal{display:grid;place-items:center;background:#08172b94;backdrop-filter:blur(5px)}
+.panel{text-align:center;padding:2rem 2.3rem 2.3rem;background:linear-gradient(130deg,#203955f7,#101d33fa);border-top:4px solid var(--gold);clip-path:polygon(17px 0,100% 0,100% calc(100% - 17px),calc(100% - 17px) 100%,0 100%,0 17px);width:min(29rem,95vw);max-height:97dvh;overflow:auto;touch-action:pan-y}
+.panel *{touch-action:pan-y}
+h2{font-size:1.8rem;letter-spacing:.1em;margin:.35rem 0 1.2rem}
+.eyebrow{font:1rem Russo;letter-spacing:.2em;color:var(--gold)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:.7rem;font-size:.9rem;border-bottom:1px solid #fff2;padding:.45rem 0}
+kbd{display:inline-block;padding:.22em .58em;min-width:1.9em;border-radius:.3em;box-shadow:0 2px 0 #93a8ba;background:#f5f5ee;color:#122239;font:700 .88em sans-serif;vertical-align:middle;text-shadow:none;text-align:center}
+p{color:#c6daec;font-size:.9rem;line-height:1.75;margin:1rem 0}
+a{color:#c6daec;font-size:.78rem;display:inline-block;margin-top:1.15rem;text-underline-offset:.3em}
+#choices{display:flex;gap:1rem;justify-content:center}
+.card{width:13.5rem;display:block;height:auto;padding:1.6rem 1rem;clip-path:var(--cut);background:#294564;border-bottom:3px solid #466889}
+.card:hover{background:#365879;border-color:var(--gold)}
+.card svg{display:block;width:3rem;height:3rem;margin:0 auto 1.25rem;color:var(--gold)}
+.card p{margin:.6rem 0 1rem;font-size:.84rem}
+#hud{pointer-events:none;text-shadow:0 2px 5px #0611279c}
+#vignette{background:linear-gradient(0deg,#071a355e,transparent 22%,transparent 82%,#0d264743)}
+#hurt{box-shadow:inset 0 0 13vw #fa392f;opacity:0}
+#objective,#stats,#ammo,#height,#hint,#msg,#boss,#cross,#skill,#helpkey{position:absolute}
+#objective{top:4.5%;left:3%;background:linear-gradient(100deg,#0c203aed,#1329469c 80%,transparent);padding:.75rem 3rem .75rem 1rem;border-left: .25rem solid var(--gold);line-height:1.6}
+#objective strong{display:block;font-size:.8rem;color:var(--gold);letter-spacing:.12em}
+#height{top:4%;left:50%;transform:translateX(-50%);text-align:center;font:1.8rem Russo}
+#height small{font:.95rem Russo}
+#height svg{color:var(--gold);margin-right:.35rem;width:1em}
+#helpkey{right:3%;top:5%;pointer-events:auto}
+#stats{left:3%;bottom:5%;width:15rem}
+#stats b,#ammo b{font:2rem Russo;letter-spacing:-.04em}
+#stats svg{color:#ff766e;fill:currentColor;margin-right:.55rem}
+.bar{background:#102138cc;border:2px solid #0c1a33;margin-top:.3rem;transform:skew(-13deg);height:.82rem}
+.bar i{display:block;background:#ff756f;width:100%;height:100%}
+#stamina{background:var(--ice)}#stats small{font:1rem Bar;letter-spacing:.12em}
+#ammo{right:3%;bottom:5%;text-align:right;line-height:1.6}
+#ammo b{font-size:2.7rem}#ammo span{font:1.55rem Bar;color:var(--ice)}
+#ammo small{display:block;letter-spacing:.12em}
+#skill{bottom:5.5%;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:.8rem}
+#skill b{background:#112542cd;clip-path:var(--cut);padding:.76rem;color:var(--ice);font-size:.85rem}
+#skill svg{margin-right:.4rem}
+#cross{top:50%;left:50%;transform:translate(-50%,-50%);width:2rem;height:2rem;filter:drop-shadow(0 1px 2px #081e33)}
+#hit{opacity:0;color:#ffdb52}
+#hint,#msg{bottom:22%;left:50%;transform:translateX(-50%);padding:.55rem 1.15rem;background:#0a1e36c9;clip-path:var(--cut);white-space:nowrap;font-size:.9rem}
+#msg{bottom:auto;top:21%;font-size:1.1rem;color:var(--gold)}
+#hint:empty,#msg:empty{display:none}
+#boss{top:12%;left:50%;transform:translateX(-50%);width:29%;text-align:center;font-size:.85rem}
+#boss .bar{height:.65rem}#boss i{background:#ff5949}
+#marks{overflow:hidden}.damage,.life,.way{position:absolute;transform:translate(-50%,-50%);font:1.35rem Russo;white-space:nowrap}
+.life{width:3.7rem;height:.36rem;background:#1c2844;border:1px solid #1c2844}.life.away{height:.88rem;width:.88rem;transform:translate(-50%,-50%) rotate(45deg);background:#ff613b;border:2px solid #ffe6b8;box-shadow:0 1px 5px #0b1524}.life.away i{display:none}.life i{display:block;height:100%;background:#ff6154}
+.way{color:#ffe273;font:1rem Bar;text-align:center}.way svg{display:block;margin:auto;width:2rem;height:2rem;filter:drop-shadow(0 2px 2px #142345)}
+#touch{pointer-events:none}#touch>*{pointer-events:auto;position:absolute;border-radius:50%;background:#0b254680;color:white;border:1px solid #fff8;width:4.2rem;height:4.2rem}
+#touch #stick{left:5%;bottom:21%;width:8rem;height:8rem}#stick i{display:block;width:3rem;height:3rem;background:#fff9;margin:2.5rem;border-radius:50%}
+#touch #fire{right:4%;bottom:26%;width:5.6rem;height:5.6rem}
+#jump{right:16%;bottom:18%}#dash{right:16%;bottom:41%}#nova{right:4%;bottom:51%}
+@media(max-aspect-ratio:1/1){#intro{width:85vw;left:7.5%;top:41%}h1{font-size:14.2vw}#sub{margin-bottom:2rem}#choices{flex-direction:column}.card{width:100%;padding:.7rem}.card p{margin:.3rem}.card svg{float:left;margin:.5rem}#hud{font-size:.8rem}#stats{width:10rem}#skill{bottom:14%}#height{top:13%}#boss{top:20%;width:60%}#msg{top:28%}#hint{bottom:35%}#jump,#dash{right:28%}}
+@media(max-height:540px){:root{font-size:10px}#sub{margin-bottom:1rem}.panel{padding:1rem}h2{margin:0 0 .5rem}.row{padding:.32rem 0}}
+#preview,#skip{position:absolute;bottom:4.5%;right:3.4%;background:#0a213bd9;clip-path:var(--cut);padding:.76rem 1.24rem;font-size:.85rem;letter-spacing:.1em}
+#preview svg{color:var(--gold);fill:currentColor;width:1rem}
+#movie{background:linear-gradient(#081323 7.8%,transparent 7.85%,transparent 92.15%,#081323 92.2%)}
+#skip{bottom:1.5%;right:2.1%;z-index:2;padding:.37rem .9rem}
+#reel{position:absolute;height:3px;background:var(--gold);bottom:0}
+#curtain{position:absolute;inset:0;background:#070e1a;pointer-events:none}
+#filmLogo{position:absolute;top:46%;left:50%;transform:translate(-50%,-50%);text-align:center;font-size:1.1rem;letter-spacing:.4em;line-height:3;color:#fff;text-shadow:0 2px 6px #133766}
+#filmLogo h1{font-size:11vw;letter-spacing:-.065em}
+@media(max-width:540px){#preview{bottom:4%;right:4%;font-size:.78rem}#record{font-size:.7rem;gap:.27rem}#record b{font-size:1rem}}
+#objective small{display:block;color:#e0bcff;font-size:.83rem}
+#routeMap{position:absolute;right:calc(3% + 3.35rem);top:5%;pointer-events:auto;width:auto;padding:0 .95rem;font-size:.87rem;gap:.48rem;white-space:nowrap}
+#skill{white-space:nowrap;gap:.55rem}
+#skill .cool{color:#ced2e0;background:#16253db3}
+#skill kbd{margin-left:.15rem}
+#touch #hook{right:25%;bottom:32%}
+#touch #hook.locked{border:2px solid #82fffa;background:#005f75d6}
+.way{font:bold .8rem sans-serif;text-align:center;white-space:nowrap}
+.way i{display:block;border:2px solid currentColor;transform:rotate(45deg);height:2rem;width:2rem;box-shadow:0 0 .3rem #082831a6,inset 0 0 .3rem #082831a6}
+.way span{position:absolute;top:50%;left:calc(100% + .75rem);transform:translateY(-50%);background:#081e38da;clip-path:polygon(.26rem 0,100% 0,100% calc(100% - .26rem),calc(100% - .26rem) 100%,0 100%,0 .26rem);padding:.35rem .53rem}
+.mapGrid{display:grid;grid-template-columns:1.35fr 1fr;align-items:center;gap:1.5rem;text-align:left}
+#atlas{width:100%;height:auto;background:linear-gradient(180deg,#101d31,#0d2238);font-family:sans-serif;stroke:none;border-radius:.6rem}
+.trailKey>div{padding:.55rem .87rem;border-left:.2rem solid;background:#ffffff09;margin:.4rem 0}
+.trailKey small{display:block;margin-top:.2rem;color:#eee;font-size:.8rem}
+.mapInfo p{font-size:.83rem}
+.mapInfo button{width:100%;font-size:1.02rem;height:3.1rem}
+.panel:has(#atlas){padding:1.35rem 1.55rem 1.7rem}
+.panel:has(#atlas) h2{margin:.2rem 0 .85rem;font-size:1.35rem}
+@media(max-height:550px) and (orientation:landscape){#atlas{max-height:68vh}.mapGrid{gap:.8rem}.trailKey>div{padding:.31rem .53rem}.mapInfo p{margin:.41rem 0}.mapInfo button{height:2.5rem}.panel:has(#atlas){padding:.8rem}}
+@media(max-aspect-ratio:1/1){#routeMap{padding:.4rem;font-size:.73rem;gap:.23rem}#skill b{padding:.5rem;font-size:.75rem}#touch #hook{right:47%;bottom:24%}#hint{font-size:.74rem;max-width:97vw;white-space:normal;width:max-content}.mapGrid{display:block}#atlas{max-height:42vh}.mapInfo p{margin:.56rem 0}.trailKey{display:flex;gap:.25rem;font-size:.79rem}.trailKey>div{flex:1;padding:.43rem}.trailKey small{font-size:.69rem}.panel:has(#atlas){padding:1rem}#objective{padding-right:1.2rem}}
+</style></head>
+<body><canvas id="world"></canvas>
+<section id="menu">
+<div id="intro">
+<svg id="peak" viewBox="0 0 360 102"><circle fill="#ffcb49" cx="190" cy="63" r="51"/><path fill="#172e48" d="M0 99L85 83 126 42 146 48 186 1 235 53 253 40 290 81 360 99Z"/><path fill="#fff9e7" d="M35 95L92 85 127 49 116 78 133 66 124 88 186 9 174 44 193 36 171 79 156 70 138 95ZM190 14L226 54 211 46 213 56ZM211 91L252 47 243 68 261 61 279 83 250 72 238 88 237 74ZM137 54L144 55 131 65Z"/><path fill="#ffcc44" d="M56 76H84L90 70ZM270 49L283 62 319 54 288 56ZM294 76H349L287 69Z"/></svg>
+<h1>SKY<span>BREAK</span></h1><div id="sub">スカイブレイク</div>
+<button id="start" class="action primary"></button><button id="guide" class="action"></button>
+</div>
+<div id="record"></div><button id="preview"><svg viewBox="0 0 24 24"><path d="M5 3L21 12 5 21Z"/></svg>トレーラー</button></section>
+<section id="movie" hidden><div id="filmLogo" hidden><h1>SKY<span>BREAK</span></h1>スカイブレイク</div><div id="curtain"></div><button id="skip">スキップ　»</button><div id="reel"></div></section>
+<section id="hud" hidden><div id="vignette"></div><div id="hurt"></div><div id="marks"></div>
+<div id="objective"></div><div id="height"></div><button class="icon" id="routeMap" aria-label="登山マップ"></button><button class="icon" id="helpkey" aria-label="一時停止"></button><div id="boss" hidden>天嵐の主<div class="bar"><i id="bossbar"></i></div></div>
+<div id="stats"><div id="health"></div><div class="bar"><i id="hp"></i></div><small>STAMINA</small><div class="bar" style="height:.56rem;margin-top:.1rem"><i id="stamina"></i></div></div>
+<div id="skill"></div><div id="ammo"></div>
+<svg id="cross" viewBox="0 0 36 36"><path d="M18 3v7m0 16v7M3 18h7m16 0h7M18 18h.01"/><path id="hit" d="M5 5l8 8m10 10 8 8M5 31l8-8M23 13l8-8" stroke-width="3"/></svg>
+<div id="hint"></div><div id="msg"></div>
+<div id="touch" hidden><div id="stick"><i></i></div><button id="fire">射撃</button><button id="hook">風の鉤</button><button id="jump">跳・登</button><button id="dash">回避</button><button id="nova">衝撃波</button></div></section>
+<section id="modal" hidden><div class="panel" id="panel"></div></section>
+<div id="tools"><button id="sound" class="icon" aria-label="サウンド"></button><button id="full" class="icon" aria-label="全画面"></button></div>
+<script>@GAME</script></body></html>

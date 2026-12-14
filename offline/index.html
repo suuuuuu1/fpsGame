@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#112640">
+<title>SKYBREAK オフライン版</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(165deg,#21445e,#0e203a 67%);color:#f8f6ed;min-height:100svh;display:grid;place-items:center;font:16px/1.75 system-ui,"Yu Gothic",sans-serif}
+main{width:min(30rem,93vw);padding:clamp(1.4rem,6vw,2.6rem);background:#132841;border-top:4px solid #ffd35a;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
+header{font:bold italic 1.38rem system-ui;letter-spacing:-.05em}
+header span{color:#ffd35a}
+h1{font-size:1.54rem;margin:1.5rem 0 .5rem}
+p{margin:0 0 1.15rem;color:#d2e6f3}
+a{color:#bbebff;text-underline-offset:.2rem}
+#play,#open{display:block;padding:.8rem .5rem;text-align:center;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px);color:#12233c;background:#ffd458;border-bottom:3px solid #d89427;font-size:1.06rem;font-weight:bold;text-decoration:none;margin-bottom:1rem}
+a:focus-visible,a:hover{filter:brightness(1.12)}
+footer{border-top:1px solid #ffffff25;padding-top:.9rem;color:#a7c4d8;font-size:.83rem}
+footer a{display:inline-block;margin-top:.4rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header>SKY<span>BREAK</span></header>
+<div role="status"><h1 id="title">オフライン版を準備中</h1>
+<p id="status">このブラウザにゲームを保存しています…</p></div>
+<a id="play" hidden href="./">ゲームを開く</a>
+<a id="open" hidden target="_blank" rel="noopener" href="./index.html?update=ridge">新しいタブで開く</a>
+<footer>サイトデータを削除すると、もう一度保存が必要です。<br>
+<a href="../save.html">HTMLファイルで保存する</a></footer>
+</main>
+<script>
+(async()=>{
+ const get=id=>document.getElementById(id)
+ const title=get('title'),status=get('status'),play=get('play')
+ const root=new URL('./',location.href).href
+ let cache,previous
+ if(self!==top){
+   title.textContent='ブラウザで開いてください'
+   status.textContent='オフラインで遊ぶときと同じブラウザの通常のタブで保存してください。'
+   get('open').hidden=false
+   return
+ }
+ try{
+   if(!navigator.serviceWorker||!window.caches)throw Error('unsupported')
+   cache=await caches.open('skybreak-offline-v1')
+   previous=await cache.match(root)
+   if(previous){
+     title.textContent='更新を確認中'
+     status.textContent='保存済みのゲームと最新版を比較しています…'
+   }
+   await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'})
+   await navigator.serviceWorker.ready
+   const response=await fetch('../index.html',{cache:'no-store'})
+   if(!response.ok||response.redirected)throw Error('bad response')
+   const html=await response.text()
+   if(!html.includes('スカイブレイク')||!html.includes('id="world"')||
+      !html.includes('id="start"')||!html.includes('</body></html>')||html.length<500000)throw Error('incomplete game')
+   const game=html.replaceAll('location.protocol','"file:"').replace(
+     /<button id="guide"[^>]*><\/button>/,
+     '$&<a id="sync" href="./index.html?update=ridge" style="color:white;text-shadow:0 1px 4px #000">オフライン版を更新</a>')
+   const unchanged=previous&&await previous.text()===game
+   if(!unchanged){
+     // Cache.put only replaces a saved game after a complete download and validation.
+     await cache.put(root,new Response(game,{headers:{'Content-Type':'text/html;charset=utf-8'}}))
+     if(await (await cache.match(root)).text()!==game)throw Error('verification failed')
+   }
+   title.textContent=unchanged?'最新版を保存済みです':previous?'オフライン版を更新しました':'オフライン版を保存しました'
+   status.textContent='下のボタンでゲームを開き、タイトル画面をブックマークしてください。次からは同じブラウザで、通信を切っても遊べます。'
+   play.hidden=false
+ }catch(error){
+   if(previous){
+     title.textContent='更新できませんでした'
+     status.textContent='前のバージョンはそのまま遊べます。インターネットに接続してから再度お試しください。'
+     play.textContent='保存済みのゲームを開く'
+     play.hidden=false
+   }else{
+     title.textContent='保存できませんでした'
+     status.textContent='接続と空き容量を確認し、ChromeかEdgeの通常のタブでもう一度開いてください。HTMLでも保存できます。'
+   }
+ }
+})()
+</script>
+</body>
+</html>

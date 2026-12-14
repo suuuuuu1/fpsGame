@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.mp3 binary
+*.zip binary
+/index.html linguist-generated=true whitespace=-blank-at-eol

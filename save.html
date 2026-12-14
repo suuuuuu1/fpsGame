@@ -1,0 +1,28 @@
+<!doctype html><html lang="ja"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>SKYBREAK 保存</title>
+<style>body{max-width:32rem;margin:8vh auto;padding:20px;background:#102441;color:white;font:16px/1.7 sans-serif}h1{color:#ffcf52;font-style:italic}button,a{display:block;text-align:center;padding:16px;background:#ffd458;border:none;border-radius:8px;color:#102441;font:bold 17px sans-serif;width:100%;box-sizing:border-box;cursor:pointer;margin:12px 0}a,button+button{background:#bfeaff}textarea{width:100%}</style>
+<h1>SKYBREAK</h1><p>ゲームを1つのHTMLファイルに保存します。保存後はブラウザで開いて遊べます。</p>
+<button id="save" disabled>読み込み中…</button><button id="copy" disabled>ゲームの内容をコピー</button>
+<p id="msg">保存画面が出ない場合は、右上のメニューから外部ブラウザで開いてください。</p>
+<textarea hidden readonly id="src"></textarea>
+<a href="./">ブラウザで遊ぶ</a>
+<script>
+const get=id=>document.getElementById(id),save=get('save'),copy=get('copy'),msg=get('msg'),src=get('src')
+fetch('./index.html').then(r=>r.text()).then(s=>{
+if(!s.includes('スカイブレイク'))throw Error()
+const blob=new Blob([s],{type:'text/html;charset=utf-8'})
+save.disabled=copy.disabled=false
+save.textContent=window.showSaveFilePicker?'保存先を選ぶ':'HTMLをダウンロード'
+save.onclick=async()=>{
+if(window.showSaveFilePicker)try{
+let f=await window.showSaveFilePicker({suggestedName:'Skybreak.html'}),w=await f.createWritable()
+await w.write(blob);await w.close();msg.textContent='保存しました。';return
+}catch(e){if(e.name==='AbortError')return}
+let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Skybreak.html';document.body.append(a);a.click();a.remove()
+msg.textContent='ダウンロード一覧にファイルがない場合は「ゲームの内容をコピー」を使ってください。'
+}
+copy.onclick=async()=>{
+try{await navigator.clipboard.writeText(s);msg.textContent='コピーしました。'}catch{src.hidden=false;src.value=s;src.select();msg.textContent='下の内容をすべてコピーしてください。'}
+msg.textContent+='メモ帳などに貼り付け、テキスト形式で Skybreak.html として保存してください。'
+}
+}).catch(()=>msg.textContent='読み込みに失敗しました。ページを再読み込みしてください。')
+</script></html>
