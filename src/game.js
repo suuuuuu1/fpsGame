@@ -576,7 +576,7 @@ function hookFace(relay){
 function updateEyes(){
  for(const p of ledges){
   const d=camera.position.distanceToSquared(p.hook)
-  p.eye.visible=!p.gone&&mode!=='film'&&stage<3&&onRoute(p)&&d<43**2&&d>1.1&&p!==flight?.p&&(!ground||standing!==p)
+  p.eye.visible=!p.gone&&mode!=='film'&&p.stage<=stage+1&&p.stage>=sector()&&d<43**2&&d>1.1&&p!==flight?.p&&(!ground||standing!==p)
   if(p.eye.visible){
    let size=(p.relay?1.95:1.54)*(1+.045*sin(time*4+p.index))*(d>23**2?.82:1)
    p.eye.scale.setScalar(size)
@@ -1291,7 +1291,33 @@ function eraseEnemy(e){
  e.bar.remove();props.remove(e.g,e.shadow)
  if(e.line)props.remove(e.line)
 }
+// Keep the highest encounter separate from the area under the player's feet.
+// Descending freezes an unfinished fight, including the boss's remaining HP.
+const resting=[]
+function sector(){
+ const p=standing||safeTile
+ return p?(p.arena?p.stage:p.stage-1):stage
+}
+function setFooting(p){
+ const before=sector()
+ standing=p
+ if(sector()!==before)waypoint=null
+ if(sector()<stage&&enemies.length){
+  for(const e of enemies){
+   e.g.visible=e.shadow.visible=false;e.bar.hidden=true
+   if(e.line)e.line.visible=false
+   e.rush=e.lock=null;e.salvo=0;e.cd=max(e.cd,1.25)
+  }
+  resting.push(...enemies.splice(0))
+  for(const o of orbs)props.remove(o.m)
+  orbs.length=0
+ }else if(sector()===stage&&resting.length){
+  for(const e of resting){e.g.visible=e.shadow.visible=true;e.bar.hidden=false}
+  enemies.push(...resting.splice(0))
+ }
+}
 function wipe(){
+ resting.forEach(eraseEnemy);resting.length=0
  enemies.forEach(eraseEnemy);enemies.length=0
  orbs.forEach(o=>props.remove(o.m));orbs.length=0
 }
@@ -1513,7 +1539,7 @@ function clearWave(){
  P.hp=min(P.max,P.hp+30);P.ammo=P.mag;P.reload=0
  showPerks()
 }
-let standing,flight,gripHold,grappleTarget,ledgeNormal=V(0,0,1),readyToJump=false
+let standing,safeTile,flight,gripHold,grappleTarget,ledgeNormal=V(0,0,1),readyToJump=false
 const wire=rod(level,0x64ffed,V(),V(0,1,0),.026,.011,6,false)
 wire.visible=false
 function windRing(){
@@ -1523,10 +1549,10 @@ function windRing(){
  if(!sfx('dash',.49,1.37))rustle(1822,110,.35,.4)
 }
 function onRoute(p){
- return !!p&&!p.arena&&!p.bridge&&p.stage===stage+1
+ return !!p&&!p.arena&&!p.bridge&&p.stage===sector()+1
 }
 function sentry(p){
- if(!onRoute(p)||p.guarded)return
+ if(sector()!==stage||!onRoute(p)||p.guarded)return
  p.guarded=true
  if(enemies.length>=4||p.next.arena||p.order%2===1)return
  spawn(p.anchor+(p.x>0?-1.9:1.9),p.y+2.4,p.front-2.05,(p.order/2+stage+1)%2,true)
@@ -1538,8 +1564,9 @@ function reach(p,restore=true){
   p.timer=p.life
   rustle(3900,670,.28,.31)
  }
- standing=p;P.air=true
+ setFooting(p);P.air=true
  if(p.bridge)return
+ if(!p.life)safeTile=p
  if(p.arena&&p.stage===stage+1){
   waypoint=null;checkpoint=p.index;wipe();stage=p.stage;cleared=false
   spawnPos.set(lim(P.pos.x,-19,19),p.y,p.front-1.3)
@@ -1559,15 +1586,16 @@ function reach(p,restore=true){
    gravel();rustle(1800,330,.26,.18)
    if(!p.order)notify(trailNames[p.route],1.25)
   }
- }else if(p.arena&&p.stage===stage){
-  checkpoint=p.index;spawnPos.set(lim(P.pos.x,-19,19),p.y,p.z+6)
+ }else if(p.arena){
+  const z=P.pos.z<p.z?p.back+1.3:p.front-1.3
+  checkpoint=p.index;spawnPos.set(lim(P.pos.x,-19,19),p.y,z)
  }
  if(p.y>P.high)P.high=p.y
  if((round(P.high*10)/10)>best){best=(round(P.high*10)/10);try{localStorage.skybreak=best}catch{}}
 }
 function lootStep(dt){
  for(let {p,m} of pickups){
-  m.visible=!p.taken&&p.stage===stage+1
+  m.visible=!p.taken&&p.stage===sector()+1
   if(!m.visible)continue
   m.rotation.y=sin(time*2)*.67
   m.position.y=p.y+1.3+sin(time*3)*.17
@@ -1584,7 +1612,7 @@ function findNear(){
  const v=P.pos
  let best=null,score=-1.2
  for(let p of terrain){
-  if(p.bridge||p.y<=v.y+.025||p.y-v.y>P.cap/11.5||p.stage<stage||p.stage>stage+1)continue
+  if(p.bridge||p.y<=v.y+.025||p.y-v.y>P.cap/11.5||p.stage>stage+1)continue
   let dx=v.x-lim(v.x,p.bounds.min.x,p.bounds.max.x),dz=v.z-lim(v.z,p.back,p.front)
   let dist=hypot(dx,dz)
   if(dist<.001||dist>.91)continue
@@ -1642,10 +1670,10 @@ function canChain(){
  return flight&&!flight.free&&flight.p.relay&&flight.t>=flight.duration*.6
 }
 function selectHook(){
- if(flight&&!canChain()||stage===3)return null
+ if(flight&&!canChain())return null
  let best=null,score=0
  for(let p of ledges){
-  if(p.gone||!onRoute(p)||p===flight?.p||(standing===p&&ground)||p.y-P.pos.y>10.7||p.y-P.pos.y< -11)continue
+  if(p.gone||p.stage>stage+1||p===flight?.p||(standing===p&&ground))continue
   let rel=p.hook.clone().sub(camera.position),d=rel.length()
   if(d<1.12||d>reachLimit)continue
   let alignment=rel.normalize().dot(dir)
@@ -1674,7 +1702,7 @@ function surfaceArc(){
  for(const rock of walls)test(rock,null)
  if(!hit||distance<.8)return null
  if(!p)p=arenas.find(a=>abs(a.y-box.min.y)<.001&&hit.z>=a.back&&hit.z<=a.front)
- if(!p||p.stage>stage+1||p.stage<stage||p.stage===stage&&!p.arena&&p.y<arenas[stage].y-4.9)return null
+ if(!p||p.stage>stage+1)return null
  const src=P.pos.clone(),end=hit.clone(),normal=V()
  const top=box.max.y
  const isTop=abs(top-hit.y)<.0001&&dir.y<0
@@ -1771,14 +1799,13 @@ function resetView(){
 }
 function recover(){
  resetView()
- const saved=ledges.find(p=>!p.life&&onRoute(p)&&p.land.distanceToSquared(spawnPos)<.001)
- standing=saved||arenas[stage];checkpoint=standing.index
- for(const p of shelves)if(p.stage===stage+1)restoreShelf(p)
+ setFooting(safeTile);checkpoint=standing.index
+ for(const p of shelves)if(p.stage===sector()+1)restoreShelf(p)
  if(standing&&onRoute(standing)&&standing.next?.hook){
   let v=standing.next.hook.clone().sub(P.pos)
   yaw=Math.atan2(-v.x,-v.z);pitch=lim(Math.atan2(v.y-1.61,hypot(v.x,v.z)),0,.55)
  }
- P.inv=0;hurt(10);P.inv=1.5;notify('滑落　−10 HP')
+ notify('滑落　最後の安全な足場に復帰')
 }
 let joyX=0,joyY=0,jumpWas=false,lean=0
 function movement(dt){
@@ -1861,7 +1888,10 @@ function movement(dt){
    if(P.wait<=0)P.stamina=min(P.cap,P.stamina+dt*68)
    if(P.stamina>50)P.tired=false
   }
-  if(v.y<max(arenas[stage].y-5,spawnPos.y-9))recover()
+  // A lower ledge is a valid destination, even far below a previous camp.
+  // Only rescue a falling player who has missed all the terrain below them.
+  if(!ground&&P.vy<0&&v.y<(standing?.y??spawnPos.y)-10&&
+     !terrain.some(p=>p.y<=v.y&&abs(v.x-p.x)<p.w/2+1&&abs(v.z-p.z)<p.d/2+1))recover()
  }
 }
 function orient(){
@@ -2088,7 +2118,7 @@ function start(){
  shelves.forEach(restoreShelf)
  audio();wipe();props.clear();scores.forEach(o=>o.num.remove());scores.length=fx.length=0
  P={hookMax:3.6,hook:0,power:0,high:0,air:true,hp:100,max:100,stamina:100,cap:100,ammo:20,mag:20,count:1,damage:26,rate:.15,cd:0,reload:0,dash:0,cool:0,drain:0,nova:0,novaMax:8,wait:0,pos:V()}
- checkpoint=stage=kills=elapsed=toast=clock=hitT=hurtT=recoil=sway=0;terrain.forEach(p=>p.guarded=p.taken=p.arrived=false);standing=arenas[0];waypoint=null
+ checkpoint=stage=kills=elapsed=toast=clock=hitT=hurtT=recoil=sway=0;terrain.forEach(p=>p.guarded=p.taken=p.arrived=false);standing=safeTile=arenas[0];waypoint=null
  spawnPos=V(0,0,6.2);resetView();cleared=false
  level.visible=true;title.visible=false;wave();resume();chord();orient();hud(0);viewTick()
 }
@@ -2271,7 +2301,7 @@ const bearing=document.createElement('div')
 bearing.id='bearing';$('hud').append(bearing)
 function updateBearing(guide){
  const dest=waypoint||(guide?.needsHook?guide.next:null)
- bearing.hidden=!dest||stage===3||!!climb||!!flight
+ bearing.hidden=!dest||sector()===3||!!climb||!!flight
  if(bearing.hidden)return
  const v=dest.hook.clone().sub(camera.position)
  const heading=Math.atan2(-v.x,-v.z)-yaw
@@ -2286,7 +2316,7 @@ function updateBearing(guide){
 
 function mapView(){
  if(mode!=='play')return
- const area=min(stage,2),a=arenas[area],b=arenas[area+1],routes=bundles[area]
+ const area=min(sector(),2),a=arenas[area],b=arenas[area+1],routes=bundles[area]
  const tiles=[a,b,...crossings.filter(p=>p.stage===area+1),...routes.flat()]
  const colors=lanes
  const ink=p=>p.arena?'#a0b9d3':p.bridge?'#cdb796':colors[p.route]
@@ -2354,13 +2384,13 @@ function mapView(){
   <div id="mapSpot" aria-live="polite"></div>
   <div class="trailKey">${trails}</div>
   <div class="mapMarks"><span>▲ 現在地</span><span style="color:#ff8772">● 敵</span><span style="color:#75fafe">┄ 谷越え</span><span style="color:#69ffc3">✚ 回復</span><span style="color:#dfbcff">ϟ 攻撃強化</span><span style="color:#ffbe72">◎ 鉤回復</span></div>
-  <p>${stage===3?'山頂では広場の地面や岩にも鉤を打てます。':'23 m以内の壁や足場を狙い、'+(touch?'「風の鉤」':'E または右クリック')+' で移動。'+(stage?'オレンジの「!」は乗ると崩れる薄氷です。':'金色の輪では、すぐ次の鉤を使えます。')}</p>
+  <p>${sector()===3?'山頂では広場の地面や岩にも鉤を打てます。':'23 m以内の壁や足場を狙い、'+(touch?'「風の鉤」':'E または右クリック')+' で移動。'+(area?'オレンジの「!」は乗ると崩れる薄氷です。':'金色の輪では、すぐ次の鉤を使えます。')}</p>
   ${button('leaveMap','ゲームに戻る',true)}
  </div>`
  overlay('atlas','TRAIL MAP　/　0'+(area+1),'登山マップ','<div class="mapGrid">'+svg+info+'</div>',61)
  const buttons=$('panel').querySelectorAll('[data-route]')
  const focus=(p,mark=true)=>{
-  if(mark)waypoint=stage<3&&p.hook&&p!==standing&&p!==waypoint?p:null
+  if(mark)waypoint=sector()<3&&p.hook&&p!==standing&&p!==waypoint?p:null
   const node=$('mapSpot')
   node.style.setProperty('--ink',ink(p))
   const gift=p.life?(p.gone?'復元中':p.life+'秒で崩落'):p.gift&&!p.taken?(p.gift==='hp'?'HP＋30':'攻撃力＋35%'):''
@@ -2384,7 +2414,7 @@ function mapView(){
    focus(tiles[+e.target.dataset.tile])
   }
  }
- focus(waypoint||(tiles.includes(standing)?standing:arenas[stage]),false)
+ focus(waypoint||(tiles.includes(standing)?standing:arenas[sector()]),false)
  $('leaveMap').onclick=resume
 }
 $('routeMap').innerHTML=icon('map')+' 地図'+(touch?'':' <kbd>M</kbd>')
@@ -2407,11 +2437,12 @@ function routeHud(){
   if(marker.last!==label)marker.innerHTML=marker.last=label
   project(marker,plan.tip)
  }
- let area=guide?trailNames[guide.route]:standing?.bridge?'吊り橋':zones[stage]
+ const current=sector()
+ let area=guide?trailNames[guide.route]:standing?.bridge?'吊り橋':zones[current]
  let c=guide?lanes[guide.route]:'#ffda69'
  let left=enemies.length
- let goal=stage===3?'頂の敵を倒す':left?'戦いながら登る':'次の岩場を選ぶ'
- html('objective','<strong style="color:'+c+'">0'+(stage+1)+'　/　'+area+'</strong>'+goal+(left?'　敵 '+left+' 体':'')+(P.power>0?'<small>攻撃力 ＋35%　'+Math.ceil(P.power)+'s</small>':''))
+ let goal=current<stage?'通過済みの区間':current===3?'頂の敵を倒す':left?'戦いながら登る':'次の岩場を選ぶ'
+ html('objective','<strong style="color:'+c+'">0'+(current+1)+'　/　'+area+'</strong>'+goal+(left?'　敵 '+left+' 体':'')+(P.power>0?'<small>攻撃力 ＋35%　'+Math.ceil(P.power)+'s</small>':''))
  const skill=(name,cd,symbol,key)=>'<b class="'+(cd>0?'cool':'')+'">'+icon(symbol)+(cd>0?cd.toFixed(1)+' s':name)+(touch?'':' <kbd>'+key+'</kbd>')+'</b>'
  html('skill',skill('回避',P.cool,'wind','Shift')+skill('風の鉤',canChain()?0:P.hook,'hook','E')+skill('衝撃波',P.nova,'bolt','Q'))
  if(touch){
@@ -2439,11 +2470,11 @@ function routeHud(){
   hint=pick?'<kbd>'+help+'</kbd>　'+(plan.free?(plan.hang?'壁につかまる':'狙った地点へ'):pick.relay?'金色の輪で鉤をすぐ回復':'風の鉤で移動'):d>reachLimit?'矢印の方向へ　縁から輪を狙おう':'輪に照準を合わせて <kbd>'+help+'</kbd>'
  }
  else if(stage===0&&elapsed<5&&!cleared)hint=touch?'右側をドラッグで照準　射撃を長押し':'<kbd>W A S D</kbd>　移動　　 <kbd>左クリック</kbd>　連射'
- else if(standing?.arena&&stage<3&&cleared)hint=abs(P.pos.x)>11&&pick?.outer?'<kbd>'+help+'</kbd>　'+trailNames[pick.route]+'へ':(touch?'地図':'<kbd>M</kbd> 地図')+'で目的地を選択　／　左右の輪で外周へ'
+ else if(standing?.arena&&current<3&&(cleared||current<stage))hint=abs(P.pos.x)>11&&pick?.outer?'<kbd>'+help+'</kbd>　'+trailNames[pick.route]+'へ':(touch?'地図':'<kbd>M</kbd> 地図')+'で目的地を選択　／　左右の輪で外周へ'
  else if(checkpoint===0&&elapsed<19)hint='壁や足場を狙って <kbd>'+help+'</kbd>　または壁の前で <kbd>'+space+'</kbd> 長押し'
  else if(guide?.lane===1&&!pick)hint='離れた岩塔へは <kbd>'+help+'</kbd> で移動'
- else if(plan?.free&&stage<3&&cleared)hint=plan.hang?'壁につかまり、<kbd>'+space+'</kbd> 長押しで登る':'狙った地点へ <kbd>'+help+'</kbd>'
+ else if(plan?.free&&(cleared||current<stage))hint=plan.hang?'壁につかまり、<kbd>'+space+'</kbd> 長押しで登る':'狙った地点へ <kbd>'+help+'</kbd>'
  else if(pick?.relay)hint='<kbd>'+help+'</kbd>　金色の輪で連続移動'
- if(!climb&&!near&&!cleared&&!document.pointerLockElement&&!touch&&mode==='play'&&fallback)hint='ドラッグで視点移動　／　F で射撃'
+ if(!climb&&!near&&left&&!cleared&&!document.pointerLockElement&&!touch&&mode==='play'&&fallback)hint='ドラッグで視点移動　／　F で射撃'
  html('hint',hint)
 }
