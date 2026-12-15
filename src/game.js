@@ -391,11 +391,13 @@ function idle(dt){
 function skyTick(dt){
  if(level.visible)updateEyes()
  for(let [i,g] of sections.entries()){
- let center=platforms[i];g.visible=(camera.position.z-center.z)<88&&center.y>=camera.position.y-39
+ let center=platforms[i];g.visible=abs(camera.position.z-center.z)<102&&center.y>=camera.position.y-45
  for(let flank of flanks[i])flank.visible=g.visible
  }
 
- let h=mode==='menu'?0:lim((camera.position.y-36)/63,0,1)
+ const y=camera.position.y
+ for(let i=0;i<landscapes.length;i++)landscapes[i].visible=abs(arenas[i].z-camera.position.z)<245
+ let h=mode==='menu'?0:y<99?lim((y-36)/63,0,1):lim(.56+.44*cos((y-99)*PI/104),0,1)
  atmosphere.tide.value=time;atmosphere.evening.value=h
  atmosphere.lightDir.value.set(mode==='menu'?.014:-.49,mode==='menu'?.235:.703-.26*h,-1).normalize()
  scene.fog.color.set(0xb8deff).lerp(C(0xffbcbc),h)
@@ -424,7 +426,10 @@ function loop(now){
  skyTick(dt);renderer.autoClear=true;renderer.render(scene,camera);if(mode!=="menu"&&(mode!=="film"||filmFPS)){renderer.autoClear=false;renderer.clearDepth();renderer.render(view,eye)}requestAnimationFrame(loop)
 }
 requestAnimationFrame(loop)
-const zones=['紅葉の麓','風渡りの岩峰','薄氷の絶壁','天嵐の頂'],platforms=[],arenas=[],walls=[],range=group(level),props=group(level)
+const zones=['紅葉の麓','風渡りの岩峰','薄氷の絶壁','天嵐の砦','翡翠の高原','琥珀の峡谷','雲海の神殿','蒼氷の回廊','紫晶の尖塔','星見の砦','夜明けの稜線','天空の頂']
+const lastCamp=zones.length-1
+const campNo=i=>String(i+1).padStart(2,'0')
+const platforms=[],arenas=[],walls=[],range=group(level),props=group(level)
 let world=group(range)
 let front=9,alt=0
 function plat(x,w,d,up,stage,arena=false){
@@ -452,7 +457,7 @@ function addArena(i){
 }
 function connectBridge(p,q){
  let l=p.bounds.max.x,r=q.bounds.min.x,z=(max(p.back,q.back)+min(p.front,q.front))*.5
- const depth=[2.48,2,1.68][q.stage-1]
+ const depth=[2.48,2,1.68][q.stage-1]??(q.stage%2?1.8:2.1)
  let b=faceBounds({x:(l+r)/2,w:r-l,d:depth,front:z+depth/2,y:q.y,index:q.index,bridge:true,lane:0,stage:q.stage})
  b.bounds.min.y=b.y-.18;crossings.push(b);terrain.push(b)
 }
@@ -473,56 +478,91 @@ const circuits=[
 // Central ridgeline elevations above each clearing. Keep the bridge landings
 // level with the adjoining trails, with a saddle between the two steeper faces.
 const profiles=[[5.5,11,16.5,22,27.5],[5.5,11,21,16,27.5,33],[5.5,11,16.5,27,21.5,33,38.5]]
+// Above the original summit each pitch keeps its own relief, valley widths
+// and alternating traverse. The lower routes meet at the marked crossings.
+const upper=[
+ // centre elevations (m above camp), two rift widths, horizontal offsets, fragile steps
+ [[7,14,22,32,28,43,51],[13,14],[-1,2,3,-2,-3,1,2],[2]],
+ [[6,14,26,21,33,43,50],[16,17],[1,-2,-3,2,3,0,-2],[3]],
+ [[8,14,22,36,30,43,50],[18,15],[-1,-3,1,3,0,-3,2],[2,4]],
+ [[5,14,27,22,35,43,50],[14,18],[2,3,-2,-3,2,3,0],[3,4]],
+ [[7,14,24,33,27,43,50],[17,12],[-2,1,3,-1,-3,1,0],[2,4]],
+ [[8,14,26,20,34,43,50],[16,17],[2,-2,1,-3,-1,3,1],[2,3]],
+ [[6,14,21,35,29,43,50],[18,15],[-2,3,0,-3,3,0,-2],[3,4]],
+ [[7,14,27,22,33,43,50],[16,18],[0,3,-3,2,-2,3,0],[2,4]]
+]
+for(const [heights,[lo,hi]] of upper){
+ stages.push(heights.length);profiles.push(heights);rifts.push({2:lo,5:hi})
+}
 addArena(0)
-for(let phase=0;phase<3;phase++){
+for(let phase=0;phase<lastCamp;phase++){
  const n=stages[phase],base=alt,beg=front,first=platforms.length,breaks=rifts[phase]
+ const spec=upper[phase-3],tier=min(phase,2),heights=profiles[phase],gain=heights.at(-1)
  const routes=[[],[],[],[],[]];bundles.push(routes)
  for(let j=0;j<n;j++){
   front-=breaks[j]||0
-  const x=[0,2.9,-1.9,.88,3.15,-1.6,1.6][(j+phase)%7]
+  const x=spec?spec[2][j]:[0,2.9,-1.9,.88,3.15,-1.6,1.6][(j+phase)%7]
   const width=[9.45,8.2,9.2,8.28,9.8,9.3,9][j]
   const up=profiles[phase][j]-(profiles[phase][j-1]||0)
-  const p=plat(x,width-(j%2===0?phase*1.27:phase*.52),8,up,phase+1)
+  const p=plat(x,width-(j%2===0?tier*1.27:tier*.52)-(spec&&j%3===phase%3?.94:0),8,up,phase+1)
   p.lane=0;routes[1].push(p)
  }
  for(let j=0;j<n+1;j++){
-  const step=max(0,j-1),y=base+(j<3?(j+1)*11/3:j*rise)
+  const step=max(0,j-1)
+  const h=spec?[4.5,9,14,21,28,35,43,gain][j]:j<3?(j+1)*11/3:j*rise
+  const y=base+h
   const x=[-13.6,-17.52,-13.15,-15.72,-17.72,-12.8,-15.5,-16][j]
   const w=[9.6,8.75,9,8,8.54,8.24,9.5,8.8][j],d=j<3?16/3:8
-  const p=faceBounds({x,y,w,d,front:j<3?beg-j*d:routes[1][step].front,up:j<3?11/3:rise,lane:-1,index:first+step,stage:phase+1})
+  const p=faceBounds({x,y,w,d,front:j<3?beg-j*d:routes[1][step].front,up:y-(routes[0].at(-1)?.y??base),lane:-1,index:first+step,stage:phase+1})
   if(j===1||j===n-1)p.gift='hp'
   routes[0].push(p)
  }
  for(let j=0;j<n;j++){
-  const gap=j===0||breaks[j]?0:2.65+phase*.6
+  const gap=j===0||breaks[j]?0:2.65+tier*.6
   const x=[14.05,18.9,13.6,17.82,14.25,18.15,14.3][j]
-  let p=faceBounds({x,y:base+rise*(j+1),w:7.9+(j%2)*.68-phase*1.22,d:8-gap,front:routes[1][j].front-gap,up:rise,lane:1,index:first+j,stage:phase+1})
+  const y=base+(spec?(phase%2?[6,13,23,18,32,41,gain]:[7,15,21,32,28,40,gain])[j]:rise*(j+1))
+  let p=faceBounds({x,y,w:7.9+(j%2)*.68-tier*1.22,d:8-gap,front:routes[1][j].front-gap,up:y-(routes[2].at(-1)?.y??base),lane:1,index:first+j,stage:phase+1})
   if(j===1)p.gift='power'
   routes[2].push(p)
  }
  for(let side=0;side<2;side++){
-  const points=circuits[phase][side],lane=side?1:-1
+  const lane=side?1:-1
+  // Keep the approach and exit of each gap lined up as the valley widens.
+  const points=spec?circuits[2][side].map(([u,s,h],j)=>{
+   if(side&&j===6)u=31.7
+   if(j===circuits[2][side].length-1)u=31.7
+   const dz=(s>=31?breaks[2]-15:0)+(s>=73?breaks[5]-18:0)
+   const bend=sin(phase*1.7+j*.72+side)
+   return [u+1.55*bend,s+dz,h]
+  }):circuits[phase][side]
   for(let [j,[u,s,h]] of points.entries()){
    const across=j>0&&s-points[j-1][1]>21
-   const w=(u>55?8:9.6)-(j%2&&j<points.length-1?phase*1.15:0),d=across?8:8.5
-   const p=faceBounds({x:u*lane,y:round((base+h*rise)*10)/10,w,d,front:beg-s+d/2,up:4.25,lane,
+   const w=(u>55?8:9.6)-(j%2&&j<points.length-1?tier*1.15:0),d=across?8:8.5
+   const elevation=spec?(!side&&j===7?35:h*gain/7+sin(phase+j*1.32)*1.32):h*rise
+   const p=faceBounds({x:u*lane,y:round((base+elevation)*10)/10,w,d,front:beg-s+d/2,up:4.25,lane,
      index:first+lim(round(h)-1,0,n-1),stage:phase+1,outer:true,across})
    if(j===2||j===points.length-3)p.gift=side?'power':'hp'
    routes[3+side].push(p)
   }
  }
  // No breakaway ledges under a bridge, a pickup, or the last step before a camp.
- const weak=phase===1?[ [4],[3],[3],[6],[5] ]:phase===2?[ [3],[2,4],[2,4],[4,8],[4,8] ]:null
+ const weak=spec?[[3],spec[3],[2,4],phase%2?[4,8]:[5,8],phase%2?[4,8]:[4,7]]:phase===1?[ [4],[3],[3],[6],[5] ]:phase===2?[ [3],[2,4],[2,4],[4,8],[4,8] ]:null
  for(let [route,line] of routes.entries())for(let [j,p] of line.entries()){
   p.order=j;p.route=route;p.next=line[j+1]
   const prev=line[j-1]
   p.anchor=p.outer?p.x:p.x+(prev?lim((prev.x-p.x)*.46,-1.4,1.4):0)
   // Put a downhill ring beyond the lip so it can be seen before stepping off.
   p.hook=p.outer?V(p.x,p.y+2.75,p.across?p.front+.18:p.z):p.up<0?V(p.anchor,p.y+2.2,p.front-2.1):V(p.anchor,p.y+1.22,p.front+.16)
+  // Tall pillars can hide a centre-mounted ring from the preceding traverse.
+  if(p.outer&&prev&&!p.across&&p.y-prev.y>7.6){
+   const dx=prev.x-p.x,dz=prev.z-p.z,t=1/max(abs(dx)/(p.w/2),abs(dz)/(p.d/2))
+   p.hook.set(p.x+dx*t,p.y+1.82,p.z+dz*t)
+   p.edgeHook=true
+  }
   p.land=p.outer?V(p.x,p.y,p.z):V(p.anchor,p.y,p.front-1.36)
   p.enter=V(p.x,p.y,p.z-(p.outer?1.4:.45))
   if(prev){
-   prev.needsHook=!!p.outer||prev.back-p.front>8||p.y-prev.y>8||p.y<prev.y
+   prev.needsHook=!!p.outer||prev.back-p.front>8||p.y-prev.y>=8||p.y<prev.y||abs(p.anchor-prev.x)>prev.w*.5-.4
    if(prev.needsHook){p.relay=true;prev.relay=true}
   }
   if(p.outer)p.relay=true
@@ -543,7 +583,7 @@ for(let phase=0;phase<3;phase++){
  connectBridge(routes[1][n-1],routes[2][n-1])
  if(!phase)connectBridge(routes[3][4],routes[0][2])
  if(phase===1)connectBridge(routes[2][2],routes[4][4])
- if(phase===2)connectBridge(routes[3][7],routes[0][5])
+ if(phase>=2)connectBridge(routes[3][7],routes[0][5])
 }
 // Mountain paths use the same sloping planes for walking, line of sight and
 // grappling. Each span is a sheared box in (progress, height, cross-track).
@@ -594,9 +634,11 @@ for(const [i,[forest,centre,east,west,outer]] of bundles.entries()){
   saddle(east[5],outer[8],4.55,2.15,4.4)
   saddle(centre[1],east[1],3.7,1.5,3.5)
  }else{
-  saddle(west[3],forest[2],6.35,3.8,4)
-  saddle(east[3],outer[6],1.25,1.1,2.9)
-  saddle(west[12],forest[7],1.48,-.77,2.62)
+  saddle(west[3],forest[2],i===2?6.35:3+i%5,i%2?-2.1:3.8,4)
+  if(i>2&&i%2)saddle(east[3],outer[5],2.05,-1.22,3.35)
+  else saddle(east[3],outer[6],i===2?1.25:.85,1.1,2.9)
+  if(i>2&&i%2)saddle(east[6],outer[11],1.65,-1,3.25)
+  else saddle(west[12],forest[7],1.48,-.77,2.62)
  }
 }
 const pathRay=new T.Ray()
@@ -728,7 +770,7 @@ function pointOfInterest(p){
   if(p.next.y>=p.y)for(let k of [-1,1])rod(world,0xd88b32,V(p.anchor+k*.36,p.y,p.back+.22),V(p.anchor+k*.2,p.y+.84,p.back-.12),.08)
  }
  p.eye.position.copy(p.hook);level.add(p.eye)
- if(p.outer&&!p.across){
+ if(p.outer&&!p.across&&!p.edgeHook){
   // A broken luminous mosaic marks the safe landing zone on the cloud pillars.
   for(let j=0;j<12;j++){
    const a=j*PI/6
@@ -1042,6 +1084,56 @@ function lantern(p,x,y,z,s){
  shine(level,x,y+s*1.71,z+.22,0xffac28,2.3*s,.75)
 }
 
+// Ground, exposed rock, tree line, waymark and sky colour for each high pass.
+const uplands=[
+ [0x90ce86,0x397972,0x155758,0xa7ffc6,0x6bcee7],
+ [0xedb361,0x965b49,0xb84124,0xffe179,0xffb178],
+ [0xf6dcbd,0x89739a,0x2a666b,0xff6d4d,0xffc5b1],
+ [0xb9eeff,0x387ca2,0x155684,0x54ecff,0x8ed2ff],
+ [0xc0b0ef,0x63518e,0x484376,0xe9a2ff,0xb487ff],
+ [0xacd4f4,0x394579,0x182b55,0x77ffdb,0x5572d9],
+ [0xf9d6cd,0x947296,0x793c69,0xffbc5e,0xff9172],
+ [0xe9faff,0x547aab,0x325078,0xffe063,0x92d3ff]
+]
+function summitRock(p){
+ const {x,y,z,w,d,front,stage,arena}=p
+ const [top,base,leaf,stripe]=uplands[stage-4]
+ const stone=[base,C(base).multiplyScalar(.72),C(base).multiplyScalar(1.2),C(base).lerp(C(top),.22)]
+ cliffBase(p,stone)
+ box(world,top,x,y-.18,z,w,.37,d)
+ // Windswept striations and coloured scree. Keep the landing line unobstructed.
+ tris(world,t=>{
+  for(let i=0;i<(arena?190:26);i++){
+   const u=R(-.45,.45)*w+x,v=R(-.44,.44)*d+z,r=R(.04,.32)
+   const c=C(top).lerp(C(base),R(.06,.38)).multiplyScalar(R(.86,1.13))
+   t([u-r,y+.012,v],[u,y+.012,v+r*.57],[u+r,y+.012,v-.12],c)
+  }
+ })
+ if(arena){
+  for(let j=0;j<11;j++)for(let k of [-1,1]){
+   const s=sin(j*.61)*.45
+   box(world,j%3?base:stripe,x+2.7*k+s,y+.017,z+10-j*2,.13,.028,1.29)
+  }
+ }else{
+  for(let i=0;i<5;i++){
+   const u=x+(i-2)*w*.196,h=R(1.25,4.9)
+   cyl(world,pick(stone),u,y-h/2-.24,front-.35,w*.101,w*.118,h,5)
+   rock(world,top,u,y-.18,front-.18,w*.126,.22,.43)
+  }
+  if(p.up>8)for(let k of [-1,1])
+   box(world,stripe,x+k*(w/2-.53),y-p.up*.41,front+.18,.13,p.up*.58,.09,0,false)
+  if(p.order%3===1||p.outer&&p.order%3===0){
+   const u=x+(p.lane||-1)*(w/2+.29),v=z-d*.27
+   if(stage<=6)tree(world,u,y-.49,v,3.62,leaf)
+   else for(let k=0;k<3;k++){
+    let h=1.05+k*.65
+    cyl(world,k===1?stripe:leaf,u,y+h*.41,v+k*.46,.19,.45,h*.87,5)
+    cyl(world,stripe,u,y+h*.95,v+k*.46,0,.19,h*.24,5)
+   }
+  }
+ }
+ return {top,stone}
+}
 const summit=alt,route=group(level)
 const sections=platforms.map(()=>group(range))
 const flanks=sections.map(()=>[group(range),group(range)])
@@ -1055,7 +1147,7 @@ for(let p of terrain){
   continue
  }
  let {x,y,z,w,d,up,stage,arena}=p,f=p.front,b=p.back,snow=y>=44
- let {top,stone}=garden(p)
+ let {top,stone}=stage>=4?summitRock(p):garden(p)
  if(!arena){
  if(p.outer){
   for(let k of [-1,1]){
@@ -1067,8 +1159,8 @@ for(let p of terrain){
   if(p.order===2||p.order===6)flag(world,x-2.7*p.lane,y,z+2.6,1.09)
   pointOfInterest(p);continue
  }
- let anchor=p.anchor
- p.anchor=anchor
+ if(up<0){pointOfInterest(p);continue}
+ const anchor=p.anchor
  for(let k of [-1,1]){
  let u=anchor+k*.98
  rod(world,0x513630,V(u,y-up-.1,f+.195),V(u,y+.4,f+.195),.046)
@@ -1085,14 +1177,14 @@ for(let p of terrain){
  }else{
  for(let k of [-1,1]){
  for(let i=0;i<8;i++){
- let u=x+k*w*.492,v=stage===3?R(b+.5,f-.4):R(z+6,f-.4)
- if(stage!==3&&i>2)break
+ let u=x+k*w*.492,v=stage===lastCamp?R(b+.5,f-.4):R(z+6,f-.4)
+ if(stage!==lastCamp&&i>2)break
  let r=R(.56,1.23)
  rock(world,pick(stone),u,y+.22,v,r,r*.88,r)
  tree(world,u+k*.65,y-.48,v,R(2.5,7),pick(snow?[0x1a4a5a,0x317477,0x89b9bd]:[0x155355,0xd85a25,0xff9426,0x1a6660]))
  }
  meadow(world,x+k*(w*.5-1.38),y,z,.85,d*.46,170,snow)
- if(stage!==3){
+ if(stage!==lastCamp){
   // Natural gaps through the borders of each clearing form two launch points.
   const pad=group(world,k*15.2,y+.032,z-1.9)
   pad.rotation.y=-k*PI/2
@@ -1115,23 +1207,25 @@ for(let p of terrain){
  }
  for(let k of [-1,1]){
  for(let j=0;j<3;j++){
- if(j===1||stage!==3&&j===0)continue
+ if(j===1||stage!==lastCamp&&j===0)continue
  let u=17.5*k,v=z+(j-1)*5
  rock(world,pick(stone),u,y+.43,v,1.34,.85,1.11)
  meadow(world,u,y,v,1.7,1.3,51,snow)
  walls.push(new T.Box3(V(u-1,y,v-.92),V(u+1,y+1.22,v+.92)))
  }
 }
-if(stage===3){gate(world,0,y,b+2.5,1.75);for(let j=0;j<5;j++)box(world,0xb2c4d6,0,y+.015-j*.001,b+j+2,5,.032,.92)}
+if(stage===lastCamp){gate(world,0,y,b+2.5,1.75);for(let j=0;j<5;j++)box(world,0xb2c4d6,0,y+.015-j*.001,b+j+2,5,.032,.92)}
  else{let next=platforms[p.index+1];for(let k of [-1,1]){
  let u=k*24.6;spire(world,u,y-4,b-2,1.76,top)
  tree(world,u,y-4,b-1.37,2.8,snow?0x3d626e:0x206558)}
  }
  }
 }
-world=range.children[0]
-for(let i=0;i<60;i++){
- let z=R(front-32,7),x=R(84,118)*pick([-1,1]),y=R(-16,28)-z*.36
+const landscapes=arenas.map(()=>group(range))
+for(let i=0;i<lastCamp*19;i++){
+ const k=floor(i/19),a=arenas[k],b=arenas[k+1],u=rng()
+ world=landscapes[k]
+ let z=a.z+(b.z-a.z)*u,x=R(84,118)*pick([-1,1]),y=R(-16,28)+a.y+(b.y-a.y)*u
  peak(world,x,y,z,R(9,17),R(42,76),false,y>38?.17:.025)
  if(i%3===0){spire(world,x,y,z,3);tree(world,x,y,z,6)}
 }
@@ -1170,7 +1264,8 @@ function bunting(g,a,b,slack){
 // Landmarks sit outside the traversable ring and frame the two side paths.
 function rim(){
  let old=seed
- for(let i=0;i<3;i++){
+ for(let i=0;i<lastCamp;i++){
+  world=landscapes[i]
   const start=arenas[i],end=arenas[i+1]
   for(let k of [-1,1]){
    for(let j=0;j<4;j++){
@@ -1194,7 +1289,7 @@ function rim(){
    }
   }
   // Low islands make the rifts legible without obscuring the hook across them.
-  for(const p of bundles[i][1])if(p.needsHook){
+  for(const p of bundles[i][1])if(p.back-p.next.front>8){
    const z=(p.back+p.next.front)*.5
    for(let k of [-1,1]){
     let x=k*25,y=p.y-12
@@ -1228,7 +1323,16 @@ function flakes(){
 
 flakes()
 for(let g of range.children)bake(g)
-const worldDepth=landscape(range,V(0,summit/2,arenas[3].z/2),194,332,2048)
+// Keep sunlight precision local to each band instead of stretching a single
+// shadow map over more than a kilometre of terrain.
+for(let lo=0;lo<lastCamp;lo+=3){
+ const hi=min(lastCamp,lo+3),a=arenas[lo],b=arenas[hi],band=group(range)
+ for(const p of platforms)if(p.index>=a.index&&(p.index<b.index||hi===lastCamp)){
+  band.add(sections[p.index],...flanks[p.index])
+ }
+ for(let j=lo;j<hi;j++)band.add(landscapes[j])
+ landscape(band,V(0,(a.y+b.y)/2,(a.z+b.z)/2),196,abs(b.z-a.z)+88,1280)
+}
 const view=new T.Scene(),eye=new T.PerspectiveCamera(60,1,.01,15)
 view.add(hemi.clone(),sun.clone())
 const tool=caster(view),arm=group(view),grip=group(view)
@@ -1428,8 +1532,9 @@ function burst(o,c,n=8,s=1){
  fxObj(m,R(.15,.4),V(R(-3,3),R(-2,4),R(-3,3)).multiplyScalar(s),-1)
  }}
 
+const bossLife={3:2700,6:3800,9:5200,[lastCamp]:6400}
 function spawn(x,y,z,type,sentry=false){
- const e=mask(type),hp=type===2?2700:round(((type===1?164:140)+stage*36)*(sentry?.84:1))
+ const e=mask(type),hp=type===2?bossLife[stage]||2700:round(((type===1?164:140)+stage*36)*(sentry?.84:1))
  const bar=document.createElement('div');bar.className='life';bar.innerHTML='<i></i>';$('marks').append(bar)
  const side=x===P?.pos.x?1:Math.sign(x-(P?.pos.x??0))
  Object.assign(e,{type,hp,max:hp,bar,sentry,side,o:V(x,y,z),offset:R(0,6),cd:R(1.8,2.8),flash:0,turn:0,salvo:0,wind:0,hot:false})
@@ -1441,7 +1546,7 @@ function spawn(x,y,z,type,sentry=false){
 function wave(){
  const a=arenas[stage],z=a.z,y=a.y
  const x=lim(P.pos.x,a.x-a.w*.5+6.2,a.x+a.w*.5-6.2)
- if(stage===3){
+ if(bossLife[stage]){
    spawn(x,y+3.6,z-2.9,2).cd=1.46
    spawn(x-4.9,y+2.8,z-1,0).cd=2.92
    spawn(x+4.9,y+2.8,z-1,0).cd=3.87
@@ -1602,8 +1707,8 @@ function attack(e,goal){
 function steerEnemy(e,t,dt,goal){
  const o=e.g.position,b=e.type===2,r=e.g.scale.x
  const a=arenas[stage],bird=e.type===1
- const along=stage<3&&(checkpoint>a.index||P.pos.z<a.back+2||e.sentry)
- const far=P.pos.z>e.o.z+14&&stage<3&&!e.sentry
+ const along=stage<lastCamp&&(checkpoint>a.index||P.pos.z<a.back+2||e.sentry)
+ const far=P.pos.z>e.o.z+14&&stage<lastCamp&&!e.sentry
  const target=e.o.clone()
  // Hold a flank while the player changes altitude or crosses a wide clearing.
  const span=b?3.4:bird?5.4:3.46
@@ -1656,7 +1761,7 @@ function fight(dt){
      e.hot=true;e.salvo=0;e.cd=.93;e.turn=0
      burst(o,0xff9b29,26,2)
      spatialFX('nova',o,.63,.69)
-     notify('天嵐の主が激怒！　連続攻撃に注意',1.75)
+     notify('山の主が激怒！　連続攻撃に注意',1.75)
    }
    if(!e.rush)steerEnemy(e,t,dt,goal)
    e.g.lookAt(camera.position);animatePet(e,t)
@@ -1679,7 +1784,7 @@ function fight(dt){
    e.charge.scale.setScalar(e.cd<.61?.04+.214*(1-e.cd/.61):.001)
    if(e.cd<=0){
      attack(e,goal);e.charge.scale.setScalar(.001)
-     e.cd=b?(e.hot?1.18:1.65):e.type?R(2.77,3.33)-stage*.14:R(2.64,3.06)-stage*.134
+     e.cd=b?(e.hot?1.18:1.65):e.type?R(2.77,3.33)-min(stage,6)*.14:R(2.64,3.06)-min(stage,6)*.134
    }
  }
  for(let i=orbs.length-1;i>=0;i--){
@@ -1701,7 +1806,7 @@ function notify(s,n=2){toast=n;html('msg',s)}
 function clearWave(){
  cleared=true
  for(let o of orbs)props.remove(o.m);orbs.length=0
- if(stage===3){finish(true);return}
+ if(stage===lastCamp){finish(true);return}
  P.hp=min(P.max,P.hp+30);P.ammo=P.mag;P.reload=0
  showPerks()
 }
@@ -1736,8 +1841,9 @@ function reach(p,restore=true){
  if(p.arena&&p.stage===stage+1){
   waypoint=null;checkpoint=p.index;wipe();stage=p.stage;cleared=false
   spawnPos.set(lim(P.pos.x,-19,19),p.y,p.front-1.3)
-  P.hp=min(P.max,P.hp+30);P.stamina=P.cap;wave()
-  notify(zones[stage]+'　＋30 HP')
+  P.hp=min(P.max,P.hp+30);P.stamina=P.cap
+  saveCamp();wave()
+  notify(p.y+' m　'+zones[stage]+'　＋30 HP　／　'+(campTemporary?'一時保存':'自動保存'))
  }else if(onRoute(p)){
   if(p===waypoint)waypoint=null
   if(p.relay&&restore){
@@ -2108,7 +2214,7 @@ function hud(dt){
  html('health',icon('heart')+'<b>'+P.hp+'</b> / '+P.max)
  $('hp').style.width=100*P.hp/P.max+'%';$('stamina').style.width=lim(100*P.stamina/P.cap,0,100)+'%'
  $('stamina').style.background=P.stamina<62?'#ffc341':''
- html('height',icon('hill')+(round(lim(pos.y,0,summit)*10)/10)+'<small> m</small>')
+ html('height',icon('hill')+(round(lim(pos.y,0,summit)*10)/10)+'<small> / '+summit+' m</small>')
  html('ammo','<b>'+P.ammo+'</b><span> / '+P.mag+'</span><small>'+(P.reload>0?'チャージ中…':'雷光ブラスター')+'</small>')
  $('boss').hidden=!boss;if(boss)$('bossbar').style.width=100*boss.hp/boss.max+'%'
  $('hit').style.opacity=hitT*12;$('hurt').style.opacity=hurtT*1.9
@@ -2304,12 +2410,53 @@ function resume(){
  mode='play';$('modal').hidden=$('menu').hidden=$('tools').hidden=true;$('hud').hidden=false;$('touch').hidden=!touch
  resetInputs();resize();lock();audio()
 }
-function start(){
+// Store a run only on first entry to a new clearing, before its fight.
+// Replay earned perks instead of loading arbitrary player stats or scene state.
+const campKey='skybreak.camp.v1'
+let campSave=null,campTemporary=false,earned=[]
+function readCamp(){
+ try{
+  const s=JSON.parse(localStorage.getItem(campKey))
+  if(!s||!Number.isInteger(s.stage)||s.stage<1||s.stage>=arenas.length||s.altitude!==arenas[s.stage].y)return null
+  if(!Number.isFinite(s.elapsed)||s.elapsed<0||s.elapsed>31536000||!Number.isSafeInteger(s.kills)||s.kills<0||s.kills>1000000)return null
+  if(!Array.isArray(s.earned)||s.earned.length>s.stage||!s.earned.every(i=>Number.isInteger(i)&&i>=0&&i<perks.length))return null
+  if(!Array.isArray(s.spent)||s.spent.length>ledges.length||!s.spent.every(i=>Number.isInteger(i)&&ledges[i]?.gift))return null
+  return s
+ }catch{return null}
+}
+function showCamp(){
+ $('continueCamp').hidden=!campSave
+ if(!campSave)return
+ $('continueCamp').innerHTML=icon('hill')+'続きから<b>'+campSave.altitude+' m</b>'+icon('next')
+ $('start').classList.remove('primary')
+ $('start').textContent='最初から'
+}
+function saveCamp(){
+ const spent=[]
+ ledges.forEach((p,i)=>{if(p.gift&&p.taken)spent.push(i)})
+ campSave={stage,altitude:arenas[stage].y,elapsed,kills,earned:earned.slice(),spent}
+ try{localStorage.setItem(campKey,JSON.stringify(campSave));campTemporary=false}
+ catch{campTemporary=true}
+ showCamp()
+}
+function continueCamp(){if(campSave)start(campSave)}
+function start(saved){
  shelves.forEach(restoreShelf)
  audio();wipe();props.clear();scores.forEach(o=>o.num.remove());scores.length=fx.length=0
  P={hookMax:3.6,hook:0,power:0,high:0,air:true,hp:100,max:100,stamina:100,cap:100,ammo:20,mag:20,count:1,damage:26,rate:.15,cd:0,reload:0,dash:0,cool:0,drain:0,nova:0,novaMax:8,wait:0,pos:V()}
  checkpoint=stage=kills=elapsed=toast=clock=hitT=hurtT=recoil=sway=0;terrain.forEach(p=>p.guarded=p.taken=p.arrived=false);standing=safeTile=arenas[0];waypoint=null
- spawnPos=V(0,0,6.2);resetView();cleared=false
+ earned=[]
+ spawnPos=V(0,0,6.2)
+ if(saved&&saved===campSave){
+  stage=saved.stage;elapsed=clock=saved.elapsed;kills=saved.kills
+  standing=safeTile=arenas[stage];checkpoint=standing.index
+  spawnPos.set(0,standing.y,standing.front-1.3)
+  earned=saved.earned.slice()
+  for(const i of earned)perks[i][3]()
+  for(const i of saved.spent)ledges[i].taken=true
+  P.hp=P.max;P.ammo=P.mag;P.high=standing.y
+ }
+ resetView();cleared=false
  level.visible=true;title.visible=false;wave();resume();chord();orient();hud(0);viewTick()
 }
 if(location.protocol!=='file:')$('intro').insertAdjacentHTML('beforeend','<a style="color:white;text-shadow:0 1px 4px #000" href="./Skybreak.zip" download="Skybreak.zip">オフライン版を保存（ZIP）</a>')
@@ -2317,40 +2464,45 @@ const download='<a href="./Skybreak.zip" download="Skybreak.zip" id="download">�
 function guide(back){
  let lines=touch?[['地図 / 風の鉤','地図 / 壁や足場に風の鉤'],['移動','左スティック'],['視点移動','右側をドラッグ'],['連射','射撃を長押し'],['ジャンプ / 壁登り','跳・登 / 壁の前で長押し'],['回避 / 敵弾を消す','回避 / 衝撃波']]:[['地図 / 風の鉤','M　/　E または右クリック'],['移動 / 視点','W A S D　/　マウス'],['射撃（長押しで連射）','左クリック'],['チャージ','R'],['ジャンプ / 壁登り','Space / 壁の前で長押し'],['回避ダッシュ','Shift'],['衝撃波で敵弾を消す','Q'],['一時停止','Esc / P']]
  let s=lines.map(([a,b])=>'<div class="row">'+a+'<kbd>'+b+'</kbd></div>').join('')
- let text='<p>空中で再度ジャンプすると二段ジャンプ。23m以内の壁や足場に鉤を打てます。上端を狙えば乗り越え、低い位置なら壁につかまります。回避で壁を蹴り、金色の輪からは空中で次の鉤へ。オレンジの「!」が付いた氷の足場は数秒で崩れます。地図で足場を選ぶと目的地を設定・解除できます。<br>赤い線はオオカミの突進予告。横にかわそう。猛禽は3連射、山頂の主はHP半分から攻撃が激しくなります。敵を一掃すると強化を獲得！</p>'
+ let text='<p>空中で再度ジャンプすると二段ジャンプ。23m以内の壁や足場に鉤を打てます。上端を狙えば乗り越え、低い位置なら壁につかまります。回避で壁を蹴り、金色の輪からは空中で次の鉤へ。オレンジの「!」が付いた氷の足場は数秒で崩れます。地図で足場を選ぶと目的地を設定・解除できます。<br>赤い線はオオカミの突進予告。横にかわそう。猛禽は3連射、99・250・400・500mに現れる山の主はHP半分から攻撃が激しくなります。敵を一掃すると強化を獲得！</p>'
  overlay(back==='home'?'menu':'guide','HOW TO PLAY','操作方法',s+text+button('back','戻る',true)+(location.protocol==='file:'?'':download),32)
  $('back').onclick=back==='home'?home:pause
 }
 function pause(){
- overlay('paused','PAUSE','一時停止','<div class="row">視点感度<input type="range" id="sens" min=".25" max="2" step=".05" value="'+sensitivity+'"></div><p>撃破 '+kills+' 体　／　到達高度 '+(round(P.high*10)/10)+' m</p>'+button('resume','再開',true)+button('controls','操作方法')+button('quit','タイトルへ'))
+ overlay('paused','PAUSE','一時停止','<div class="row">視点感度<input type="range" id="sens" min=".25" max="2" step=".05" value="'+sensitivity+'"></div><p>撃破 '+kills+' 体　／　到達高度 '+(round(P.high*10)/10)+' m<br>'+(campSave?'再開地点　'+campSave.altitude+' m'+(campTemporary?'（この画面を閉じるまで）':''):'次の広場で自動保存')+'</p>'+button('resume','再開',true)+button('controls','操作方法')+button('quit','タイトルへ'))
  $('sens').oninput=e=>sensitivity=+e.target.value
  $('resume').onclick=resume;$('controls').onclick=()=>guide('pause');$('quit').onclick=home
 }
 const perks=[
- ['bolt','雷鳴','射撃ダメージ ＋45%',()=>P.damage=round(P.damage*1.45)],
+ ['bolt','雷鳴','射撃ダメージ ＋12',()=>P.damage+=12],
  ['heart','山の加護','最大HP ＋40、全回復',()=>P.hp=P.max+=40],
  ['wind','風の息吹','鉤の待ち時間 −30% ・ スタミナ ＋40',()=>{P.hookMax*=.7;P.stamina=P.cap+=40}],
  ['aim','三連星','一度に3発を放つ',()=>P.count=3],
  ['heart','命の雫','撃破時の回復量 ＋8',()=>P.drain+=8],
  ['bolt','雷雲','衝撃波の待ち時間を半減',()=>{P.novaMax/=2;P.nova=0}],
- ['wind','疾風','連射速度 ＋40%、装弾数 ＋8',()=>{P.rate/=1.4;P.ammo=P.mag+=8}]
+ ['wind','疾風','毎秒の連射数 ＋2、装弾数 ＋8',()=>{P.rate=1/(1/P.rate+2);P.ammo=P.mag+=8}]
 ]
 let offers=[]
-function choose(i){if(mode!=='perk'||!offers[i])return;offers[i][3]();resume();notify(offers[i][1]+'　獲得！',1.4)}
+function choose(i){if(mode!=='perk'||!offers[i])return;earned.push(perks.indexOf(offers[i]));offers[i][3]();resume();notify(offers[i][1]+'　獲得！',1.4)}
 function showPerks(){
  chord()
- let pool=perks.filter((p,i)=>i!==3||P.count===1)
+ let pool=perks.filter((p,i)=>(i!==3||P.count===1)&&(i!==5||P.novaMax>1)&&(i!==6||P.rate>.055))
  offers=[]
  for(let list of [[0,3,6],[1,4],[2,5]]){
  let options=list.map(i=>perks[i]).filter(x=>pool.includes(x))
  offers.push(options[floor(Math.random()*options.length)])}
- overlay('perk','AREA 0'+(stage+1)+'  CLEAR','強化をひとつ選ぶ','<div id="choices">'+offers.map(([k,a,b],i)=>'<button class="card">'+icon(k)+a+'<p>'+b+'</p><kbd>'+(i+1)+'</kbd></button>').join('')+'</div><p>HPを30回復しました。次は '+zones[stage+1]+' を目指そう。</p>',50)
+ overlay('perk','AREA '+campNo(stage)+'  CLEAR','強化をひとつ選ぶ','<div id="choices">'+offers.map(([k,a,b],i)=>'<button class="card">'+icon(k)+a+'<p>'+b+'</p><kbd>'+(i+1)+'</kbd></button>').join('')+'</div><p>HPを30回復しました。次は '+arenas[stage+1].y+' m の '+zones[stage+1]+' を目指そう。</p>',50)
  ;[...$('choices').children].forEach((el,i)=>el.onclick=()=>choose(i))
 }
+campSave=readCamp()
+showCamp()
+$('continueCamp').onclick=continueCamp
 function finish(win){
+ const retry=!win&&campSave
  if(win)chord();else tone(270,56,.9,'triangle')
  let m=floor(elapsed/60),s=String(floor(elapsed%60)).padStart(2,'0')
- overlay(win?'won':'lost',win?'SUMMIT REACHED':'GAME OVER',win?'登頂成功！':'登山失敗','<p>'+zones[stage]+'　／　'+(round(P.high*10)/10)+' m<br>撃破 '+kills+' 体　／　タイム '+m+':'+s+'</p>'+button('again','もう一度登る',true)+button('quit','タイトルへ'))
+ overlay(win?'won':'lost',win?'SUMMIT REACHED':'GAME OVER',win?'登頂成功！':'登山失敗','<p>'+zones[stage]+'　／　'+(round(P.high*10)/10)+' m<br>撃破 '+kills+' 体　／　タイム '+m+':'+s+'</p>'+(retry?button('retryCamp',campSave.altitude+' m から再開',true):'')+button('again',retry?'最初から':'もう一度登る',!retry)+button('quit','タイトルへ'))
+ if(retry)$('retryCamp').onclick=continueCamp
  $('again').onclick=start;$('quit').onclick=home
 }
 $('start').onclick=start;$('guide').onclick=()=>guide('home');$('helpkey').onclick=pause
@@ -2359,7 +2511,7 @@ addEventListener('keydown',e=>{
  let k=e.code
  if(mode==='atlas'){if(k==='KeyM'||k==='Escape'||k==='KeyP')resume();return}
  if(mode==='film'){if(k==='Escape'||k==='Enter'||k==='Space'){e.preventDefault();endFilm()}return}
- if(mode==='menu'){if(!$('modal').hidden){if(k==='Escape')home()}else if(k==='Enter'&&document.activeElement===document.body)start();return}
+ if(mode==='menu'){if(!$('modal').hidden){if(k==='Escape')home()}else if(k==='Enter'&&document.activeElement===document.body)campSave?continueCamp():start();return}
  if(mode==='perk'){if(k.startsWith('Digit'))choose(+k.slice(5)-1);return}
  if(mode==='paused'){if(k==='Escape'||k==='KeyP')resume();return}
  if(mode==='guide'){if(k==='Escape')pause();return}
@@ -2432,7 +2584,7 @@ function cinema(dt){
  filmFPS=shot===2||shot===3
  if(shot===1||shot===2){spawn(-3,2,0,0);spawn(3,2,-.7,0);spawn(0,3.7,-4.4,1)}
  if(shot===3)spawn(.5,35.83,arenas[1].back-2,1)
- if(shot===4){spawn(0,summit+3.4,arenas[3].z-4,2);spawn(-4.7,summit+2,arenas[3].z-2,0);spawn(4.7,summit+2,arenas[3].z-2,0)}
+ if(shot===4){spawn(0,summit+3.4,arenas[lastCamp].z-4,2);spawn(-4.7,summit+2,arenas[lastCamp].z-2,0);spawn(4.7,summit+2,arenas[lastCamp].z-2,0)}
  if(shot===5)chord()
  else if(shot)rustle(3810,190,.53,.25)
  }
@@ -2448,7 +2600,7 @@ function cinema(dt){
  }else if(shot===3){
  fly([2.3,28.93,-84.8],[1.1,35.2,-86],[2.9-u*2.29,33.3+2.7*u,-89],71,.028*sin(t*6))
  }else{
- fly([2.55,summit+1.12,arenas[3].z+7.5],[-.45,summit+3.1,arenas[3].z+2.18],[0,summit+3.78,arenas[3].z-4],63-6*u,.048*cos(PI*u))
+ fly([2.55,summit+1.12,arenas[lastCamp].z+7.5],[-.45,summit+3.1,arenas[lastCamp].z+2.18],[0,summit+3.78,arenas[lastCamp].z-4],63-6*u,.048*cos(PI*u))
  }
  for(let [i,e] of enemies.entries()){
  let q=t*2.4+i*2.7,g=e.g
@@ -2491,7 +2643,7 @@ const bearing=document.createElement('div')
 bearing.id='bearing';$('hud').append(bearing)
 function updateBearing(guide){
  const dest=waypoint||(guide?.needsHook?guide.next:null)
- bearing.hidden=!dest||sector()===3||!!climb||!!flight
+ bearing.hidden=!dest||sector()===lastCamp||!!climb||!!flight
  if(bearing.hidden)return
  const v=dest.hook.clone().sub(camera.position)
  const heading=Math.atan2(-v.x,-v.z)-yaw
@@ -2507,7 +2659,7 @@ function updateBearing(guide){
 
 function mapView(){
  if(mode!=='play')return
- const area=min(sector(),2),a=arenas[area],b=arenas[area+1],routes=bundles[area]
+ const area=min(sector(),lastCamp-1),a=arenas[area],b=arenas[area+1],routes=bundles[area]
  const tiles=[a,b,...crossings.filter(p=>p.stage===area+1),...routes.flat()]
  const mountainPaths=ridges.filter(r=>r.stage===area+1&&r.points.length>1)
  const bounds=[...tiles,...mountainPaths.flatMap(r=>r.points.map(v=>({x:v.x,w:r.width,back:v.z-r.width/2,front:v.z+r.width/2})))]
@@ -2584,13 +2736,13 @@ function mapView(){
   <div id="mapSpot" aria-live="polite"></div>
   <div class="trailKey">${trails}</div>
   <div class="mapMarks"><span>▲ 現在地</span><span style="color:#ff8772">● 敵</span><span style="color:#75fafe">┄ 谷越え</span><span style="color:#f5ce92">━ 山道</span><span style="color:#69ffc3">✚ 回復</span><span style="color:#dfbcff">ϟ 攻撃強化</span><span style="color:#ffbe72">◎ 鉤回復</span></div>
-  <p>${sector()===3?'山頂では広場の地面や岩にも鉤を打てます。':'23 m以内の壁や足場を狙い、'+(touch?'「風の鉤」':'E または右クリック')+' で移動。'+(area?'オレンジの「!」は乗ると崩れる薄氷です。':'金色の輪では、すぐ次の鉤を使えます。')}</p>
+  <p>${sector()===lastCamp?'山頂では広場の地面や岩にも鉤を打てます。':'23 m以内の壁や足場を狙い、'+(touch?'「風の鉤」':'E または右クリック')+' で移動。'+(area?'オレンジの「!」は乗ると崩れる薄氷です。':'金色の輪では、すぐ次の鉤を使えます。')}</p>
   ${button('leaveMap','ゲームに戻る',true)}
  </div>`
- overlay('atlas','TRAIL MAP　/　0'+(area+1),'登山マップ','<div class="mapGrid">'+svg+info+'</div>',61)
+ overlay('atlas','TRAIL MAP　/　'+campNo(area)+'　・　'+a.y+' → '+b.y+' m','登山マップ','<div class="mapGrid">'+svg+info+'</div>',61)
  const buttons=$('panel').querySelectorAll('[data-route]')
  const focus=(p,mark=true)=>{
-  if(mark)waypoint=sector()<3&&p.hook&&p!==standing&&p!==waypoint?p:null
+  if(mark)waypoint=sector()<lastCamp&&p.hook&&p!==standing&&p!==waypoint?p:null
   const node=$('mapSpot')
   node.style.setProperty('--ink',ink(p))
   const gift=p.life?(p.gone?'復元中':p.life+'秒で崩落'):p.gift&&!p.taken?(p.gift==='hp'?'HP＋30':'攻撃力＋35%'):''
@@ -2641,8 +2793,8 @@ function routeHud(){
  let area=guide?trailNames[guide.route]:standing?.ridge?'山道':standing?.bridge?'吊り橋':zones[current]
  let c=guide?lanes[guide.route]:'#ffda69'
  let left=enemies.length
- let goal=current<stage?'通過済みの区間':current===3?'頂の敵を倒す':left?'戦いながら登る':'次の岩場を選ぶ'
- html('objective','<strong style="color:'+c+'">0'+(current+1)+'　/　'+area+'</strong>'+goal+(left?'　敵 '+left+' 体':'')+(P.power>0?'<small>攻撃力 ＋35%　'+Math.ceil(P.power)+'s</small>':''))
+ let goal=current<stage?'通過済みの区間':current===lastCamp?'頂の敵を倒す':left?'戦いながら登る':'次の岩場を選ぶ'
+ html('objective','<strong style="color:'+c+'">'+campNo(current)+'　/　'+area+'</strong>'+goal+(left?'　敵 '+left+' 体':'')+(P.power>0?'<small>攻撃力 ＋35%　'+Math.ceil(P.power)+'s</small>':''))
  const skill=(name,cd,symbol,key)=>'<b class="'+(cd>0?'cool':'')+'">'+icon(symbol)+(cd>0?cd.toFixed(1)+' s':name)+(touch?'':' <kbd>'+key+'</kbd>')+'</b>'
  html('skill',skill('回避',P.cool,'wind','Shift')+skill('風の鉤',canChain()?0:P.hook,'hook','E')+skill('衝撃波',P.nova,'bolt','Q'))
  if(touch){
@@ -2673,7 +2825,7 @@ function routeHud(){
   else hint=pick?'<kbd>'+help+'</kbd>　'+(plan.free?(plan.hang?'壁につかまる':'狙った地点へ'):pick.relay?'金色の輪で鉤をすぐ回復':'風の鉤で移動'):d>reachLimit?'矢印の方向へ　縁から輪を狙おう':'輪に照準を合わせて <kbd>'+help+'</kbd>'
  }
  else if(stage===0&&elapsed<5&&!cleared)hint=touch?'右側をドラッグで照準　射撃を長押し':'<kbd>W A S D</kbd>　移動　　 <kbd>左クリック</kbd>　連射'
- else if(standing?.arena&&current<3&&(cleared||current<stage))hint=abs(P.pos.x)>11&&pick?.outer?'<kbd>'+help+'</kbd>　'+trailNames[pick.route]+'へ':(touch?'地図':'<kbd>M</kbd> 地図')+'で目的地を選択　／　左右の輪で外周へ'
+ else if(standing?.arena&&current<lastCamp&&(cleared||current<stage))hint=abs(P.pos.x)>11&&pick?.outer?'<kbd>'+help+'</kbd>　'+trailNames[pick.route]+'へ':(touch?'地図':'<kbd>M</kbd> 地図')+'で目的地を選択　／　左右の輪で外周へ'
  else if(checkpoint===0&&elapsed<19)hint='壁や足場を狙って <kbd>'+help+'</kbd>　または壁の前で <kbd>'+space+'</kbd> 長押し'
  else if(guide?.lane===1&&!pick)hint='離れた岩塔へは <kbd>'+help+'</kbd> で移動'
  else if(plan?.free&&(cleared||current<stage))hint=plan.hang?'壁につかまり、<kbd>'+space+'</kbd> 長押しで登る':'狙った地点へ <kbd>'+help+'</kbd>'
