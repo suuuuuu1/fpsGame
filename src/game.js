@@ -897,7 +897,7 @@ function iceShelf(p){
 // Only intact shelves belong to the physical world. Removing a shelf also
 // disables wall holds, projectile occlusion and target selection on that ice.
 function restoreShelf(p){
- if(p.gone)terrain.push(p)
+ if(p.gone){terrain.push(p);trackIce(p,false)}
  p.gone=false;p.timer=0;p.body.visible=true;p.body.position.set(0,0,0)
  p.seams.forEach((g,i)=>g.visible=i===0)
 }
@@ -930,7 +930,7 @@ function iceTick(dt){
    p.body.position.x=sin(clock*47)*.046*urgency**3
    if(p.timer>0)continue
    const idx=terrain.indexOf(p)
-   if(idx>=0)terrain.splice(idx,1)
+   if(idx>=0){terrain.splice(idx,1);trackIce(p,true)}
    p.gone=true;p.timer=3;p.eye.visible=false
    p.seams.forEach(g=>g.visible=false)
    if(waypoint===p)waypoint=null
@@ -1557,11 +1557,38 @@ function animatePet(e,t){
 
 const enemies=[],orbs=[],fx=[],scores=[]
 let P,stage,checkpoint,spawnPos,cleared,elapsed,playing=0,dir=V(),yaw,pitch,clock=0,toast=0,combo=0,hitT=0,hurtT=0,kills=0,climb,near,ground,held=false,keys={},recoil=0,respawn=0,sway=0,heal=0
+// The trail is over a kilometre long along Z. Pre-index overlapping strips
+// with enough margin for each query so one lookup yields all candidates,
+// including neighbours at strip boundaries. Preserve original collision order.
+function collisionIndex(margin){
+ const rows=new Map(),empty={tiles:[],rocks:[]}
+ const row=z=>floor(z/12)
+ function track(item,remove=false){
+  const box=item.bounds||item
+  for(let i=row(box.min.z-margin);i<=row(box.max.z+margin);i++){
+   if(!rows.has(i))rows.set(i,{tiles:[],rocks:[]})
+   const cell=rows.get(i),list=item.bounds?cell.tiles:cell.rocks
+   if(remove){
+    const idx=list.indexOf(item)
+    if(idx>=0)list.splice(idx,1)
+   }else list.push(item)
+  }
+ }
+ for(const p of terrain)track(p)
+ for(const b of walls)track(b)
+ return {track,at:v=>rows.get(row(v.z))||empty}
+}
+const reachLimit=23
+const nearby=collisionIndex(2),withinReach=collisionIndex(reachLimit+1),ranged=collisionIndex(80)
+function trackIce(p,remove){
+ nearby.track(p,remove);withinReach.track(p,remove);ranged.track(p,remove)
+}
 const aim=new T.Ray(),tmp=V()
 function block(origin,dir,dist=200){
  aim.set(origin,dir)
- for(let p of terrain){let v=terrainHit(aim,p,tmp);if(v)dist=min(dist,v.distanceTo(origin))}
- for(let b of walls){let v=aim.intersectBox(b,tmp);if(v)dist=min(dist,v.distanceTo(origin))}
+ const {tiles,rocks}=dist<=reachLimit?withinReach.at(origin):dist<=80?ranged.at(origin):{tiles:terrain,rocks:walls}
+ for(let p of tiles){let v=terrainHit(aim,p,tmp);if(v)dist=min(dist,v.distanceTo(origin))}
+ for(let b of rocks){let v=aim.intersectBox(b,tmp);if(v)dist=min(dist,v.distanceTo(origin))}
  return dist
 }
 function fxObj(m,life,v=V(),grow=0){fx.push({m,life,v,grow});return m}
@@ -1768,7 +1795,7 @@ function steerEnemy(e,t,dt,goal){
     if(e.sentry){
        // A sentry hovers over the next lip, drifting to the side as the climber approaches.
        target.z=P.pos.z-3.6
-       for(let p of terrain){
+       for(let p of withinReach.at(P.pos).tiles){
         if(p.bridge||p.y<=P.pos.y+1.4||p.front>P.pos.z+.34||p.front<=target.z-1.75)continue
         let pathLeft=min(P.pos.x,target.x),pathRight=max(P.pos.x,target.x)
         if(pathLeft<p.x+p.w/2+.86&&pathRight>p.x-p.w/2-.86)target.z=max(target.z,p.front+2.17)
@@ -1786,8 +1813,9 @@ function steerEnemy(e,t,dt,goal){
  let move=target.sub(o),step=min(1-Math.exp(-dt*(e.lock?2.75:3.15)),dt*(b?6.7:bird?7.2:6.8)/max(.001,move.length()))
  o.addScaledVector(move,step)
  let y=-200
- for(let p of terrain)y=max(y,floorAt(p,o,r*.57))
- for(let box of walls)if(o.x>box.min.x-r*.5&&o.x<box.max.x+r*.5&&o.z>box.min.z-r*.5&&o.z<box.max.z+r*.5)y=max(y,box.max.y)
+ const {tiles,rocks}=nearby.at(o)
+ for(let p of tiles)y=max(y,floorAt(p,o,r*.57))
+ for(let box of rocks)if(o.x>box.min.x-r*.5&&o.x<box.max.x+r*.5&&o.z>box.min.z-r*.5&&o.z<box.max.z+r*.5)y=max(y,box.max.y)
  o.y=max(o.y,y+1.12*r)
  if(!e.rush){
    const rel=o.clone().sub(goal),minDist=b?4:2.3
@@ -1837,7 +1865,8 @@ function fight(dt){
    let contact=false,stop=o.life<=0
    for(let j=0;j<n&&!stop;j++){
      v.addScaledVector(o.v,dt/n)
-     stop=terrain.some(p=>p.bounds.containsPoint(v)&&(!p.ridge||v.y<=pathElevation(p,v)))||walls.some(b=>b.containsPoint(v))
+     const {tiles,rocks}=nearby.at(v)
+     stop=tiles.some(p=>p.bounds.containsPoint(v)&&(!p.ridge||v.y<=pathElevation(p,v)))||rocks.some(b=>b.containsPoint(v))
      if(!stop&&hypot(v.x-P.pos.x,v.z-P.pos.z)<.61&&v.y>P.pos.y-.1&&v.y<P.pos.y+2)contact=stop=true
    }
    if(stop){
@@ -1927,7 +1956,7 @@ function lootStep(dt){
 function findNear(){
  const v=P.pos
  let best=null,score=-1.2
- for(let p of terrain){
+ for(let p of nearby.at(v).tiles){
   if(p.bridge||p.y<=v.y+.025||p.y-v.y>P.cap/11.5||p.stage>stage+1)continue
   let dx=v.x-lim(v.x,p.bounds.min.x,p.bounds.max.x),dz=v.z-lim(v.z,p.back,p.front)
   let dist=hypot(dx,dz)
@@ -1971,15 +2000,16 @@ function arcPoint(a,u,v){
  return v
 }
 function hasRoom(a){
- let v=V()
+ const v=V()
+ const obstructed=b=>v.y<b.max.y-.01&&v.y+1.56>b.min.y&&v.x>b.min.x-.19&&v.x<b.max.x+.19&&v.z>b.min.z-.19&&v.z<b.max.z+.19
  for(let i=1;i<=24;i++){
   arcPoint(a,i/24,v)
-  const obstructed=b=>v.y<b.max.y-.01&&v.y+1.56>b.min.y&&v.x>b.min.x-.19&&v.x<b.max.x+.19&&v.z>b.min.z-.19&&v.z<b.max.z+.19
-  if(terrain.some(p=>p.ridge?v.y<floorAt(p,v)-.01:obstructed(p.bounds))||walls.some(obstructed))return false
+  const {tiles,rocks}=nearby.at(v)
+  for(const p of tiles)if(p.ridge?v.y<floorAt(p,v)-.01:obstructed(p.bounds))return false
+  for(const b of rocks)if(obstructed(b))return false
  }
  return true
 }
-const reachLimit=23
 // A gold relay opens the next shot as the rope swings above the lip.
 // Re-aiming in that window redirects the flight without a forced stop.
 function canChain(){
@@ -1988,9 +2018,10 @@ function canChain(){
 function selectHook(){
  if(flight&&!canChain())return null
  let best=null,score=0
- for(let p of ledges){
-  if(p.gone||p.stage>stage+1||p===flight?.p||(standing===p&&ground))continue
-  let rel=p.hook.clone().sub(camera.position),d=rel.length()
+ const rel=V()
+ for(let p of withinReach.at(camera.position).tiles){
+  if(!p.hook||p.stage>stage+1||p===flight?.p||(standing===p&&ground))continue
+  const d=rel.subVectors(p.hook,camera.position).length()
   if(d<1.12||d>reachLimit)continue
   let alignment=rel.normalize().dot(dir)
   // Only snap inside the painted ring, leaving adjacent rock independently aimable.
@@ -2014,8 +2045,9 @@ function surfaceArc(){
   if(d>=distance)return
   hit=point.clone();distance=d;box=b;p=owner
  }
- for(const tile of terrain)test(tile.bounds,tile)
- for(const rock of walls)test(rock,null)
+ const {tiles,rocks}=withinReach.at(eye)
+ for(const tile of tiles)test(tile.bounds,tile)
+ for(const rock of rocks)test(rock,null)
  if(!hit||distance<.8)return null
  if(!p)p=arenas.find(a=>abs(a.y-box.min.y)<.001&&hit.z>=a.back&&hit.z<=a.front)
  if(!p||p.stage>stage+1)return null
@@ -2050,7 +2082,7 @@ function surfaceArc(){
   end.y=hit.y-1.15
   const axis=normal.x?'x':'z'
   end[axis]=hit[axis]+normal[axis]*.74
-  for(const other of terrain){
+  for(const other of nearby.at(end).tiles){
    const h=floorAt(other,end,.25)
    if(h<=hit.y)end.y=max(end.y,h)
   }
@@ -2118,13 +2150,14 @@ function moveAxis(k,delta){
  if(delta<0&&start>=b.max[k]-.001)v[k]=b.max[k]+r
  }}
  if(!delta)return
- for(const p of terrain){
+ const {tiles,rocks}=nearby.at(v)
+ for(const p of tiles){
   if(p.ridge){
    const h=floorAt(p,v)
    if(h>v.y+(ground ? .62 : .01)&&v.y+1.62>h-24)v[k]=start
   }else if(!(ground&&standing?.ridge&&p.y-v.y<.62))push(p.bounds)
  }
- for(let w of walls)push(w)
+ for(let w of rocks)push(w)
 }
 function resetView(){
  lean=0;yaw=0;pitch=.075;P.vy=0;climb=near=flight=gripHold=grappleTarget=null;contact.visible=wire.visible=false
@@ -2211,7 +2244,8 @@ function movement(dt){
   let landed=ground,prev=v.y,floorTile=null
   P.vy-=dt*22;v.y+=P.vy*dt
   ground=false
-  for(let p of terrain){
+  const {tiles,rocks}=nearby.at(v)
+  for(let p of tiles){
    const h=floorAt(p,v,.13)
    // Follow the plane in both directions without a series of tiny falls.
    const walk=landed&&(p.ridge||standing?.ridge)&&abs(prev-h)<.62
@@ -2219,7 +2253,7 @@ function movement(dt){
     v.y=h;P.vy=0;ground=true;floorTile=p
    }
   }
-  for(let w of walls)if(v.x>w.min.x-.1&&v.x<w.max.x+.1&&v.z>w.min.z-.1&&v.z<w.max.z+.1&&v.y<=w.max.y&&prev>=w.max.y-.001){v.y=w.max.y;P.vy=0;ground=true;floorTile=null}
+  for(let w of rocks)if(v.x>w.min.x-.1&&v.x<w.max.x+.1&&v.z>w.min.z-.1&&v.z<w.max.z+.1&&v.y<=w.max.y&&prev>=w.max.y-.001){v.y=w.max.y;P.vy=0;ground=true;floorTile=null}
   if(ground){
    P.air=true
    if(floorTile)reach(floorTile)
@@ -2231,7 +2265,7 @@ function movement(dt){
   // A lower ledge is a valid destination, even far below a previous camp.
   // Only rescue a falling player who has missed all the terrain below them.
   if(!ground&&P.vy<0&&v.y<(standing?.y??spawnPos.y)-10&&
-     !terrain.some(p=>{const h=floorAt(p,v,1);return h!==-Infinity&&h<=v.y}))recover()
+     !tiles.some(p=>{const h=floorAt(p,v,1);return h!==-Infinity&&h<=v.y}))recover()
  }
 }
 function orient(){
