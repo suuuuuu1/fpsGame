@@ -42,7 +42,8 @@ export class FrameMeter {
     else if (this.cadence && fps > this.cadence + 2) this.cadence = 0
     this.frames = this.ms = 0
     this.shortest = Infinity
-    return Math.round(fps)
+    // Zero means no measurement yet. Keep long frames in the feedback loop.
+    return fps < 1 ? Number(fps.toPrecision(1)) : Math.round(fps)
   }
   adjust(fps, preset, scale) {
     if (!preset.target) return 1

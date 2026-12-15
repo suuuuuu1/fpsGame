@@ -63,3 +63,12 @@ test('respect the pixel budget at high DPI, ultrawide and portrait sizes',()=>{
   }
   assert.equal(pixelRatio(1280,720,1,presets.fast,1),1)
 })
+
+test('even frames longer than two seconds trigger resolution feedback',()=>{
+  const meter=new FrameMeter()
+  assert.equal(meter.sample(0),0)
+  const first=meter.sample(2500)
+  assert.equal(first,.4)
+  assert.equal(meter.adjust(first,presets.fast,1),1)
+  assert.equal(meter.adjust(meter.sample(5000),presets.fast,1),.9)
+})
