@@ -65,9 +65,9 @@ function noiseTile(){
  }
  seed=saved;let tex=new T.DataTexture(data,N,N);tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.generateMipmaps=true;tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipMapLinearFilter;tex.needsUpdate=true;return tex
 }
-const atmosphere={pattern:{value:noiseTile()},evening:{value:0},tide:{value:0},lightDir:{value:V(.014,.235,-1).normalize()}}
+const atmosphere={night:{value:0},pattern:{value:noiseTile()},evening:{value:0},tide:{value:0},lightDir:{value:V(.014,.235,-1).normalize()}}
 const sky=new T.Mesh(new T.SphereGeometry(340,40,24),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:atmosphere,vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`
- varying vec3 d; uniform vec3 lightDir;uniform float tide,evening;uniform sampler2D pattern;
+ varying vec3 d; uniform vec3 lightDir;uniform float tide,evening,night;uniform sampler2D pattern;
  float hash(vec2 p){return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453);}
  void main(){
  vec3 n=normalize(d);float y=n.y,e=evening;
@@ -85,12 +85,29 @@ const sky=new T.Mesh(new T.SphereGeometry(340,40,24),new T.ShaderMaterial({side:
  vec3 under=mix(vec3(.55,.74,.913),vec3(.527,.29,.594),e);
  vec3 top=mix(vec3(1.,1.,.97),vec3(1.,.755,.51),e);
  base=mix(base,mix(top,under,light),clouds*.84);
+ // A band of polar light above the observatory. Fold the arc back over
+ // itself and modulate the vertical rays with the shared noise texture.
+ if(night>.001){
+  float az=atan(n.x,-n.z);
+  vec3 dark=mix(vec3(.21,.25,.55),vec3(.015,.024,.118),smoothstep(-.07,.52,y));
+  base=mix(base,dark+clouds*vec3(.092,.094,.158),night);
+  for(int j=0;j<2;j++){
+   float u=az+.061*tide+float(j)*2.42;
+   float edge=.34+.092*sin(u*3.)+.041*sin(u*7.-tide*.18)+float(j)*.19;
+   float h=y-edge;
+   float ray=texture2D(pattern,vec2(az*2.15+tide*.023,y*.27)).y;
+   float wave=.65+.35*cos(u*2.+.27);
+   float band=smoothstep(-.024,.04,h)*(1.-smoothstep(.02,.31,h))*(.29+ray)*wave;
+   vec3 glow=mix(vec3(.04,.99,.68),vec3(.61,.17,.98),smoothstep(.0,.2,h));
+   base+=night*glow*(band*.63+.095*exp(-13.*abs(h)));
+  }
+ }
  vec2 stars=n.xz/(1.+abs(n.y))*289.;
  float st=hash(floor(stars));base+=e*smoothstep(.993,1.,st)*(1.-smoothstep(.04,.32,length(fract(stars)-.5)))*smoothstep(.25,.66,y);
- base+=vec3(.73,.37,.09)*exp(-4.1*s)+vec3(.69,.42,.1)*exp(-15.*s);
+ base+=(1.-night)*(vec3(.73,.37,.09)*exp(-4.1*s)+vec3(.69,.42,.1)*exp(-15.*s));
  float ray=texture2D(pattern,vec2(atan(n.y-lightDir.y,n.x-lightDir.x)*.6,.2+tide*.003)).y;
- base+=vec3(.17,.16,.12)*ray*exp(-2.4*s);
- base=mix(base,vec3(1.,1.,.88),1.-smoothstep(.059,.0605,s));
+ base+=(1.-night)*vec3(.17,.16,.12)*ray*exp(-2.4*s);
+ base=mix(base,mix(vec3(1.,1.,.88),vec3(.75,.95,1.),night),1.-smoothstep(.059,.0605,s));
  gl_FragColor=vec4(base,1.);}`}))
 sky.renderOrder=5
 scene.add(sky)
@@ -114,7 +131,7 @@ function landscape(g,center,width,height,res){
  gl_Position=projectionMatrix*viewMatrix*ws;
  }`,fragmentShader:`
  varying vec3 col,pt,shade,N;
- uniform sampler2D sunDepth,pattern;uniform vec2 texel;uniform float tide,evening;
+ uniform sampler2D sunDepth,pattern;uniform vec2 texel;uniform float tide,evening,night;
  uniform vec3 lightDir;
  float lit(vec2 offset){return smoothstep(-.00047,.00036,texture2D(sunDepth,shade.xy+texel*offset).r-shade.z+.00079);}
  void main(){
@@ -143,6 +160,7 @@ function landscape(g,center,width,height,res){
  vec3 cloud=mix(vec3(.94,.955,.99),vec3(1.,.74,.58),evening);
  c=mix(mix(c,mist,f*.92),cloud,valley*.93);
  c+=vec3(1.,.628,.247)*exp(-5.3*s)*smoothstep(2.,44.,dist)*.24;
+ c=mix(c,c*vec3(.38,.69,1.08)+vec3(.015,.038,.085),night*.87);
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
  }`})
@@ -397,7 +415,10 @@ function skyTick(dt){
 
  const y=camera.position.y
  for(let i=0;i<landscapes.length;i++)landscapes[i].visible=abs(arenas[i].z-camera.position.z)<245
- let h=mode==='menu'?0:y<99?lim((y-36)/63,0,1):lim(.56+.44*cos((y-99)*PI/104),0,1)
+ const height=mode==='menu'?0:y
+ const fade=(lo,hi)=>T.MathUtils.smoothstep(height,lo,hi)
+ const h=fade(36,99)-fade(99,147)+.59*fade(156,208)-.59*fade(208,288)+fade(300,368)-.64*fade(424,464)+.45*fade(465,500)
+ atmosphere.night.value=fade(321,385)-fade(406,458)
  atmosphere.tide.value=time;atmosphere.evening.value=h
  atmosphere.lightDir.value.set(mode==='menu'?.014:-.49,mode==='menu'?.235:.703-.26*h,-1).normalize()
  scene.fog.color.set(0xb8deff).lerp(C(0xffbcbc),h)
@@ -1084,16 +1105,16 @@ function lantern(p,x,y,z,s){
  shine(level,x,y+s*1.71,z+.22,0xffac28,2.3*s,.75)
 }
 
-// Ground, exposed rock, tree line, waymark and sky colour for each high pass.
+// Ground, exposed rock, tree line and waymark colours for each high pass.
 const uplands=[
- [0x90ce86,0x397972,0x155758,0xa7ffc6,0x6bcee7],
- [0xedb361,0x965b49,0xb84124,0xffe179,0xffb178],
- [0xf6dcbd,0x89739a,0x2a666b,0xff6d4d,0xffc5b1],
- [0xb9eeff,0x387ca2,0x155684,0x54ecff,0x8ed2ff],
- [0xc0b0ef,0x63518e,0x484376,0xe9a2ff,0xb487ff],
- [0xacd4f4,0x394579,0x182b55,0x77ffdb,0x5572d9],
- [0xf9d6cd,0x947296,0x793c69,0xffbc5e,0xff9172],
- [0xe9faff,0x547aab,0x325078,0xffe063,0x92d3ff]
+ [0x90ce86,0x397972,0x155758,0xa7ffc6],
+ [0xedb361,0x965b49,0xb84124,0xffe179],
+ [0xf6dcbd,0x89739a,0x2a666b,0xff6d4d],
+ [0xb9eeff,0x387ca2,0x155684,0x54ecff],
+ [0xc0b0ef,0x63518e,0x484376,0xe9a2ff],
+ [0xacd4f4,0x394579,0x182b55,0x77ffdb],
+ [0xf9d6cd,0x947296,0x793c69,0xffbc5e],
+ [0xe9faff,0x547aab,0x325078,0xffe063]
 ]
 function summitRock(p){
  const {x,y,z,w,d,front,stage,arena}=p
@@ -1212,6 +1233,22 @@ for(let p of terrain){
  rock(world,pick(stone),u,y+.43,v,1.34,.85,1.11)
  meadow(world,u,y,v,1.7,1.3,51,snow)
  walls.push(new T.Box3(V(u-1,y,v-.92),V(u+1,y+1.22,v+.92)))
+ }
+}
+if(stage===6||stage===9||stage===lastCamp){
+ for(let k of [-1,1]){
+  if(stage===6)gate(world,k*13,y,b+4.4,1.12)
+  if(stage===9)for(let i=0;i<4;i++){
+   const u=k*(11.5+i*2.6),h=4+i*1.4
+   cyl(world,0x2b3d62,u,y+h*.5,b+2.2,.65,.95,h,6)
+   cyl(world,0x74fbe2,u,y+h+.03,b+2.2,.72,.72,.21,6,false)
+   cyl(world,0x7975c8,u,y+h+1.4,b+2.2,0,.73,2.6,6)
+  }
+  if(stage===lastCamp){
+   flag(world,k*6.8,y,b+4.6,1.65)
+   bunting(world,V(k*6.8,y+4.71,b+4.6),V(k*14.3,y+3.12,b+3.1),1.05)
+   flag(world,k*14.3,y,b+3.1,1.1)
+  }
  }
 }
 if(stage===lastCamp){gate(world,0,y,b+2.5,1.75);for(let j=0;j<5;j++)box(world,0xb2c4d6,0,y+.015-j*.001,b+j+2,5,.032,.92)}
@@ -1374,9 +1411,11 @@ function energy(g,x,y,z,r){
 }
 function mask(type){
  const g=group(props),boss=type===2,bird=type===1
+ const variant=boss?(mode==='film'?lastCamp:stage):type
  const models=mask.models??=[]
- if(!models[type]){
- const face=new T.Group(),fur=[0xde4323,0x0fb6c0,0x764bca][type],pelt=[0x832133,0x09556c,0x3f2866][type],tip=[0xff9733,0x6fffff,0xffb438][type],coal=0x191c32,ink=0x130e22,wool=0xece3ca
+ if(!models[variant]){
+ const [fur,pelt,tip]=boss?guardians[variant].coat:bird?[0x0fb6c0,0x09556c,0x6fffff]:[0xde4323,0x832133,0xff9733]
+ const face=new T.Group(),coal=0x191c32,ink=0x130e22,wool=0xece3ca
  // Each model is meshed once. Soft sky bounce and warm edge light are
  // baked in local space so the eyes stay readable at any orientation.
  function part(tag,x,y,z,make){
@@ -1487,9 +1526,9 @@ function mask(type){
      B(k,tip,[[0,.29],[w*.582,.603],[w*.716,.484],[w*.54,.485],[0,.154]],.167,.04)
    })
  }
- models[type]=face
+ models[variant]=face
  }
- let face=models[type].clone()
+ let face=models[variant].clone()
  g.add(face)
  const charge=energy(g,0,-.625,1.253,.001)
  g.scale.setScalar([.94,.85,1.72][type])
@@ -1532,9 +1571,14 @@ function burst(o,c,n=8,s=1){
  fxObj(m,R(.15,.4),V(R(-3,3),R(-2,4),R(-3,3)).multiplyScalar(s),-1)
  }}
 
-const bossLife={3:2700,6:3800,9:5200,[lastCamp]:6400}
+const guardians={
+ 3:{name:'天嵐の主',hp:2700,coat:[0x764bca,0x3f2866,0xffb438]},
+ 6:{name:'雲海の守護獣',hp:3800,coat:[0x14736b,0x103e60,0xffeda5]},
+ 9:{name:'星喰いの狼',hp:5200,coat:[0x5245bc,0x171a49,0x54fadb]},
+ [lastCamp]:{name:'白銀の山王',hp:6400,coat:[0xeafbff,0x313452,0xffab16]}
+}
 function spawn(x,y,z,type,sentry=false){
- const e=mask(type),hp=type===2?bossLife[stage]||2700:round(((type===1?164:140)+stage*36)*(sentry?.84:1))
+ const e=mask(type),hp=type===2?guardians[mode==='film'?lastCamp:stage].hp:round(((type===1?164:140)+stage*36)*(sentry?.84:1))
  const bar=document.createElement('div');bar.className='life';bar.innerHTML='<i></i>';$('marks').append(bar)
  const side=x===P?.pos.x?1:Math.sign(x-(P?.pos.x??0))
  Object.assign(e,{type,hp,max:hp,bar,sentry,side,o:V(x,y,z),offset:R(0,6),cd:R(1.8,2.8),flash:0,turn:0,salvo:0,wind:0,hot:false})
@@ -1546,7 +1590,7 @@ function spawn(x,y,z,type,sentry=false){
 function wave(){
  const a=arenas[stage],z=a.z,y=a.y
  const x=lim(P.pos.x,a.x-a.w*.5+6.2,a.x+a.w*.5-6.2)
- if(bossLife[stage]){
+ if(guardians[stage]){
    spawn(x,y+3.6,z-2.9,2).cd=1.46
    spawn(x-4.9,y+2.8,z-1,0).cd=2.92
    spawn(x+4.9,y+2.8,z-1,0).cd=3.87
@@ -1761,7 +1805,7 @@ function fight(dt){
      e.hot=true;e.salvo=0;e.cd=.93;e.turn=0
      burst(o,0xff9b29,26,2)
      spatialFX('nova',o,.63,.69)
-     notify('山の主が激怒！　連続攻撃に注意',1.75)
+     notify(guardians[stage].name+'が激怒！　連続攻撃に注意',1.75)
    }
    if(!e.rush)steerEnemy(e,t,dt,goal)
    e.g.lookAt(camera.position);animatePet(e,t)
@@ -2216,7 +2260,11 @@ function hud(dt){
  $('stamina').style.background=P.stamina<62?'#ffc341':''
  html('height',icon('hill')+(round(lim(pos.y,0,summit)*10)/10)+'<small> / '+summit+' m</small>')
  html('ammo','<b>'+P.ammo+'</b><span> / '+P.mag+'</span><small>'+(P.reload>0?'チャージ中…':'雷光ブラスター')+'</small>')
- $('boss').hidden=!boss;if(boss)$('bossbar').style.width=100*boss.hp/boss.max+'%'
+ $('boss').hidden=!boss
+ if(boss){
+  html('bossName',guardians[stage].name)
+  $('bossbar').style.width=100*boss.hp/boss.max+'%'
+ }
  $('hit').style.opacity=hitT*12;$('hurt').style.opacity=hurtT*1.9
  if(toast<=0)html('msg','')
  for(let e of enemies){
@@ -2643,7 +2691,7 @@ const bearing=document.createElement('div')
 bearing.id='bearing';$('hud').append(bearing)
 function updateBearing(guide){
  const dest=waypoint||(guide?.needsHook?guide.next:null)
- bearing.hidden=!dest||sector()===lastCamp||!!climb||!!flight
+ bearing.hidden=!dest||sector()===lastCamp||!!climb||!!flight||enemies.some(e=>e.type===2)
  if(bearing.hidden)return
  const v=dest.hook.clone().sub(camera.position)
  const heading=Math.atan2(-v.x,-v.z)-yaw
@@ -2793,7 +2841,8 @@ function routeHud(){
  let area=guide?trailNames[guide.route]:standing?.ridge?'山道':standing?.bridge?'吊り橋':zones[current]
  let c=guide?lanes[guide.route]:'#ffda69'
  let left=enemies.length
- let goal=current<stage?'通過済みの区間':current===lastCamp?'頂の敵を倒す':left?'戦いながら登る':'次の岩場を選ぶ'
+ const bossFight=enemies.some(e=>e.type===2)
+ let goal=current<stage?'通過済みの区間':current===lastCamp?'頂の敵を倒す':bossFight?'山の主を倒す':left?'戦いながら登る':arenas[current+1].y+' m を目指す'
  html('objective','<strong style="color:'+c+'">'+campNo(current)+'　/　'+area+'</strong>'+goal+(left?'　敵 '+left+' 体':'')+(P.power>0?'<small>攻撃力 ＋35%　'+Math.ceil(P.power)+'s</small>':''))
  const skill=(name,cd,symbol,key)=>'<b class="'+(cd>0?'cool':'')+'">'+icon(symbol)+(cd>0?cd.toFixed(1)+' s':name)+(touch?'':' <kbd>'+key+'</kbd>')+'</b>'
  html('skill',skill('回避',P.cool,'wind','Shift')+skill('風の鉤',canChain()?0:P.hook,'hook','E')+skill('衝撃波',P.nova,'bolt','Q'))
@@ -2825,7 +2874,7 @@ function routeHud(){
   else hint=pick?'<kbd>'+help+'</kbd>　'+(plan.free?(plan.hang?'壁につかまる':'狙った地点へ'):pick.relay?'金色の輪で鉤をすぐ回復':'風の鉤で移動'):d>reachLimit?'矢印の方向へ　縁から輪を狙おう':'輪に照準を合わせて <kbd>'+help+'</kbd>'
  }
  else if(stage===0&&elapsed<5&&!cleared)hint=touch?'右側をドラッグで照準　射撃を長押し':'<kbd>W A S D</kbd>　移動　　 <kbd>左クリック</kbd>　連射'
- else if(standing?.arena&&current<lastCamp&&(cleared||current<stage))hint=abs(P.pos.x)>11&&pick?.outer?'<kbd>'+help+'</kbd>　'+trailNames[pick.route]+'へ':(touch?'地図':'<kbd>M</kbd> 地図')+'で目的地を選択　／　左右の輪で外周へ'
+ else if(standing?.arena&&current<lastCamp&&!bossFight&&(cleared||current<stage))hint=abs(P.pos.x)>11&&pick?.outer?'<kbd>'+help+'</kbd>　'+trailNames[pick.route]+'へ':(touch?'地図':'<kbd>M</kbd> 地図')+'で目的地を選択　／　左右の輪で外周へ'
  else if(checkpoint===0&&elapsed<19)hint='壁や足場を狙って <kbd>'+help+'</kbd>　または壁の前で <kbd>'+space+'</kbd> 長押し'
  else if(guide?.lane===1&&!pick)hint='離れた岩塔へは <kbd>'+help+'</kbd> で移動'
  else if(plan?.free&&(cleared||current<stage))hint=plan.hang?'壁につかまり、<kbd>'+space+'</kbd> 長押しで登る':'狙った地点へ <kbd>'+help+'</kbd>'
