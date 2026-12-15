@@ -3,6 +3,7 @@ import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeomet
 const $=s=>document.getElementById(s), V=(...args)=>new T.Vector3(...args), C=c=>new T.Color(c)
 const {sin,cos,PI,abs,min,max,sqrt,hypot,pow,floor,round}=Math,tau=PI*2,lim=(x,a,b)=>max(a,min(x,b))
 let seed=421, rng=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296), R=(a,b)=>a+(b-a)*rng(),pick=a=>a[floor(R(0,a.length))]
+let renderMode='fast'
 let renderer=new T.WebGLRenderer({canvas:$('world'),antialias:true,alpha:false,powerPreference:'high-performance'})
 const camera=new T.PerspectiveCamera(52,innerWidth/innerHeight,.045,420), scene=new T.Scene()
 const group=(p,x=0,y=0,z=0)=>{let g=new T.Group();p.add(g);g.position.set(x,y,z);return g}
@@ -27,23 +28,65 @@ function triangle(p,positions,colors,lit=true){
  return mesh(p,geo,materials['v'+lit]??=(lit?new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,flatShading:true}):new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide})),0,0,0)
 }
 function tris(p,fn,lit=true){let v=[],c=[];fn((a,b,d,col)=>{v.push(...a,...b,...d);let co=C(col).toArray();c.push(...co,...co,...co)});return triangle(p,v,c,lit)}
-function bake(g){
- g.updateWorldMatrix(true,true);let inv=g.matrixWorld.clone().invert(),batches=[[],[]],vec=V()
- g.traverse(o=>{if(!o.isMesh)return;let idx=o.material.isMeshBasicMaterial?1:0,geo=o.geometry,m=inv.clone().multiply(o.matrixWorld),a=geo.attributes.position,cc=geo.attributes.color
- let [v,c]=batches[idx];if(!v){v=[];c=[];batches[idx]=[v,c]}
- for(let i=0;i<(geo.index?.count||a.count);i++){let j=geo.index?geo.index.getX(i):i;vec.fromBufferAttribute(a,j).applyMatrix4(m);v.push(vec.x,vec.y,vec.z)
- if(cc)c.push(cc.getX(j),cc.getY(j),cc.getZ(j));else{let k=o.material.color;c.push(k.r,k.g,k.b)}}})
- g.clear();batches.forEach(([v,c],i)=>{if(v){
-   if(!i){
-    const a=V(),b=V(),d=V(),l=sun.position.clone().normalize(),base=C(0xa8bcff),light=C(0xfff7fb),sunColor=C(0xffe4b9),tint=C(0)
-    for(let j=0;j<v.length;j+=9){
-      a.fromArray(v,j);b.fromArray(v,j+3).sub(a);d.fromArray(v,j+6).sub(a);b.cross(d).normalize()
-      tint.copy(base).lerp(light,.5+.5*b.y).multiplyScalar(1.65/PI).add(sunColor.copy(sun.color).multiplyScalar(2.22*max(0,b.dot(l))/PI))
-      for(let k=j;k<j+9;k+=3){c[k]*=tint.r;c[k+1]*=tint.g;c[k+2]*=tint.b}
+// Pack each static section into one draw. Order complete objects by size
+// so the far levels can omit detail with a shorter draw range, not a copy.
+function bake(g,levels=false){
+ g.updateWorldMatrix(true,true)
+ const inv=g.matrixWorld.clone().invert(),buckets=[[],[],[]],size=V()
+ let count=0
+ g.traverse(o=>{
+  if(!o.isMesh)return
+  const geo=o.geometry,n=geo.index?.count||geo.attributes.position.count
+  const matrix=inv.clone().multiply(o.matrixWorld)
+  let detail=0
+  if(levels){
+   if(!geo.boundingBox)geo.computeBoundingBox()
+   geo.boundingBox.getSize(size)
+   const span=max(size.x,size.y,size.z)*matrix.getMaxScaleOnAxis()
+   // Dense grass clumps are authored as a single wide mesh.
+   if(span<.96||span*span<n*.013)detail=2
+   else if(span<1.64)detail=1
+  }
+  buckets[detail].push({o,matrix,n});count+=n
+ })
+ g.clear()
+ if(!count)return g
+ const pos=new Float32Array(count*3),colors=new Float32Array(count*3)
+ const a=V(),b=V(),d=V(),v=V(),l=sun.position.clone().normalize()
+ const base=C(0xa8bcff),light=C(0xfff7fb),warm=C(0),tint=C(0)
+ const ends=[]
+ let at=0
+ for(const bucket of buckets){
+  for(const {o,matrix,n} of bucket){
+   const {position,color}=o.geometry.attributes,idx=o.geometry.index
+   const lit=!o.material.isMeshBasicMaterial,c=o.material.color
+   for(let i=0;i<n;i++){
+    const j=idx?idx.getX(i):i
+    v.fromBufferAttribute(position,j).applyMatrix4(matrix).toArray(pos,at)
+    if(color){
+     colors[at]=color.getX(j);colors[at+1]=color.getY(j);colors[at+2]=color.getZ(j)
+    }else c.toArray(colors,at)
+    at+=3
+    if(lit&&i%3===2){
+     a.fromArray(pos,at-9);b.fromArray(pos,at-6).sub(a);d.copy(v).sub(a)
+     b.cross(d).normalize()
+     tint.copy(base).lerp(light,.5+.5*b.y).multiplyScalar(1.65/PI).add(warm.copy(sun.color).multiplyScalar(2.22*max(0,b.dot(l))/PI))
+     for(let k=at-9;k<at;k+=3){colors[k]*=tint.r;colors[k+1]*=tint.g;colors[k+2]*=tint.b}
     }
    }
-   triangle(g,v,c,false)
- }});return g
+  }
+  ends.push(at/3)
+ }
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.BufferAttribute(pos,3))
+ geo.setAttribute('color',new T.BufferAttribute(colors,3))
+ geo.computeVertexNormals()
+ const merged=mesh(g,geo,materials.vfalse??=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}),0,0,0)
+ if(levels){
+  g.detail={geo,ends}
+  merged.matrixAutoUpdate=false
+ }
+ return g
 }
 // Periodic, band-limited noise shared by the sky, wind and rock shaders.
 function noiseTile(){
@@ -389,8 +432,15 @@ rock(hero,0x534032,.33,.015,.16,.88,.021,.46)
 bake(hero)
 let scarf=group(hero,-.26,1.72,.409),tail=scarf,tails=[]
 for(let i=0;i<13;i++){let g=group(tail,i?-.163:0,0,0);box(g,i===10?0xff9f28:0xfb321c,-.08,0,0,.176,.202-i*.006,.03);tails.push(g);tail=g}
-const dust=group(scene),bits=[],birds=[]
-for(let i=0;i<85;i++){let s=R(.007,.029),b=box(dust,pick([0xff822b,0xffd43a,0xfff9c0]),R(-11,11),R(-6,6),R(-14,-3),s*2,s,.008,0,false);bits.push(b)}
+// One instanced draw for all airborne leaves.
+const dust=new T.InstancedMesh(cache('box',()=>new T.BoxGeometry()),new T.MeshBasicMaterial(),85)
+dust.frustumCulled=false;dust.instanceMatrix.setUsage(T.DynamicDrawUsage);scene.add(dust)
+const bits=[],birds=[]
+for(let i=0;i<dust.count;i++){
+ const s=R(.007,.029),b=new T.Object3D()
+ dust.setColorAt(i,C(pick([0xff822b,0xffd43a,0xfff9c0])))
+ b.position.set(R(-11,11),R(-6,6),R(-14,-3));b.scale.set(s*2,s,.008);bits.push(b)
+}
 for(let i=0;i<11;i++){let b=group(title,R(-5,6),R(3,10),R(-38,-24));for(let j of [-1,1]){let w=group(b);tris(w,t=>t([0,0,0],[.44*j,.085,-.06],[.14*j,-.024,.1],0x1a293e),false)}
  birds.push(b)}
 let mode='menu',time=0,quality=1,slow=0,fast=0
@@ -406,15 +456,49 @@ function idle(dt){
  tails.forEach((g,i)=>{g.rotation.z=i===0?-.256:sin(i*.73-time*4)*.12;g.rotation.y=.052*cos(time*4-i*.52)+.014})
  birds.forEach((b,i)=>{b.position.x-=dt*(1+i*.054);if(b.position.x< -20)b.position.x=18;b.children.forEach((w,j)=>w.rotation.z=(j?1:-1)*sin(time*3.8+i)*.42)})
 }
-function skyTick(dt){
- if(level.visible)updateEyes()
- for(let [i,g] of sections.entries()){
- let center=platforms[i];g.visible=abs(camera.position.z-center.z)<102&&center.y>=camera.position.y-45
- for(let flank of flanks[i])flank.visible=g.visible
+// Visibility only changes rendering. No collision or game state depends on it.
+const cameraCone=new T.Frustum(),clipMatrix=new T.Matrix4()
+function showSection(g,distance,detailScale){
+ if(!g.detail)return
+ const {geo,ends}=g.detail
+ if(!geo.boundingBox)geo.computeBoundingBox()
+ g.visible=distance<106&&cameraCone.intersectsBox(geo.boundingBox)
+ if(g.visible){
+  const lod=distance<26*detailScale?2:distance<48*detailScale?1:0
+  geo.setDrawRange(0,ends[lod])
  }
-
+}
+function updateScenery(){
+ const eye=camera.position
+ const scale=renderMode==='fast'?1:renderMode==='balanced'?1.55:4
+ cameraCone.setFromProjectionMatrix(clipMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+ for(let i=0;i<sections.length;i++){
+  const center=platforms[i],dz=abs(eye.z-center.z)
+  if(dz>110||center.y<eye.y-45){
+   sections[i].visible=flanks[i][0].visible=flanks[i][1].visible=false
+   continue
+  }
+  const dy=eye.y-center.y
+  // Include every platform reachable by grapple, including lateral approaches.
+  showSection(sections[i],hypot(max(0,dz-5),dy,max(0,abs(eye.x)-22)),scale)
+  for(let j=0;j<2;j++)showSection(flanks[i][j],hypot(max(0,dz-24),dy,max(0,abs(eye.x-(j?45:-45))-18)),scale)
+ }
+ for(let i=0;i<landscapes.length;i++){
+  const dz=abs(arenas[i].z-eye.z)
+  const g=landscapes[i]
+  g.visible=dz<205
+  if(g.visible&&g.detail)g.detail.geo.setDrawRange(0,g.detail.ends[dz<98&&scale>1?2:0])
+ }
+ for(const p of shelves){
+  const d=eye.distanceToSquared(p.land)
+  p.iceGroup.visible=d<110**2
+  p.cracks.visible=d<42**2
+ }
+ for(const fx of sceneryFX)fx.mesh.visible=eye.distanceToSquared(fx.position)<fx.radius2
+}
+function skyTick(dt){
+ if(level.visible){updateEyes();updateScenery()}
  const y=camera.position.y
- for(let i=0;i<landscapes.length;i++)landscapes[i].visible=abs(arenas[i].z-camera.position.z)<245
  const height=mode==='menu'?0:y
  const fade=(lo,hi)=>T.MathUtils.smoothstep(height,lo,hi)
  const h=fade(36,99)-fade(99,147)+.59*fade(156,208)-.59*fade(208,288)+fade(300,368)-.64*fade(424,464)+.45*fade(465,500)
@@ -424,7 +508,17 @@ function skyTick(dt){
  scene.fog.color.set(0xb8deff).lerp(C(0xffbcbc),h)
 
  sky.position.copy(camera.position);nature.position.copy(camera.position);air.position.copy(camera.position);air.rotation.y=sin(time*.03)*.05;dust.position.copy(camera.position)
- dust.visible=h<.34;for(let b of bits){b.rotation.x+=dt*2;b.rotation.z+=dt;b.position.x-=dt*1.2;b.position.y+=dt*(sin(time+b.position.x)*.47-.23);if(b.position.x< -11)b.position.x=11;if(b.position.y< -6)b.position.y=6}
+ dust.visible=h<.34
+ if(dust.visible){
+  for(let i=0;i<bits.length;i++){
+   const b=bits[i]
+   b.rotation.x+=dt*2;b.rotation.z+=dt;b.position.x-=dt*1.2;b.position.y+=dt*(sin(time+b.position.x)*.47-.23)
+   if(b.position.x< -11)b.position.x=11
+   if(b.position.y< -6)b.position.y=6
+   b.updateMatrix();dust.setMatrixAt(i,b.matrix)
+  }
+  dust.instanceMatrix.needsUpdate=true
+ }
 }
 const paths={
  map:'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16',hook:'M4 12a8 8 0 1 0 8-8m0 0v6l-3-2m3-4 2 2M4 9v3l3-1',
@@ -450,7 +544,7 @@ requestAnimationFrame(loop)
 const zones=['紅葉の麓','風渡りの岩峰','薄氷の絶壁','天嵐の砦','翡翠の高原','琥珀の峡谷','雲海の神殿','蒼氷の回廊','紫晶の尖塔','星見の砦','夜明けの稜線','天空の頂']
 const lastCamp=zones.length-1
 const campNo=i=>String(i+1).padStart(2,'0')
-const platforms=[],arenas=[],walls=[],range=group(level),props=group(level)
+const platforms=[],arenas=[],walls=[],range=group(level),props=group(level),sceneryFX=[]
 let world=group(range)
 let front=9,alt=0
 function plat(x,w,d,up,stage,arena=false){
@@ -848,7 +942,8 @@ function pointOfInterest(p){
 // The bright stripe and diamond use the same warning color as the map and timer.
 function iceShelf(p){
  const {x,y,z,w,d}=p,seedBefore=seed
- const body=group(level)
+ p.iceGroup=group(level);p.cracks=group(p.iceGroup)
+ const body=group(p.iceGroup)
  p.body=body
  box(body,0x629fcd,x,y-.72,z,w-.04,1.36,d-.04)
  box(body,0xc8f5ff,x,y-.108,z,w,.216,d)
@@ -877,7 +972,7 @@ function iceShelf(p){
  // Thin radial seams stay visible in the snow. They brighten in three waves.
  const seams=p.seams=[]
  for(let tier=0;tier<3;tier++){
-  const cracks=group(level);seams.push(cracks)
+  const cracks=group(p.cracks);seams.push(cracks)
   for(let k=0;k<6;k++){
    const a=(k+tier*.31)*tau/6
    let start=V(x,y+.023,z)
@@ -891,7 +986,6 @@ function iceShelf(p){
   }
   bake(cracks);cracks.visible=tier===0
  }
- bake(body)
  seed=seedBefore
 }
 // Only intact shelves belong to the physical world. Removing a shelf also
@@ -1102,7 +1196,8 @@ function lantern(p,x,y,z,s){
  for(let [h,r,b,l,c] of [[.12,.41,.53,.24,dark],[.32,.22,.35,.22,gray],[.83,.18,.23,.8,gray],[1.27,.47,.24,.17,dark],[1.39,.42,.47,.11,gray],[1.68,.28,.32,.5,0xffc957],[2,.31,.6,.22,dark],[2.18,.11,.31,.18,gray],[2.37,.04,.125,.22,dark]]){
  cyl(g,c,0,h,0,r,b,l,6,c!==0xffc957)}
  for(let i=0;i<6;i++)cyl(g,dark,.293*cos(tau*i/6),1.68,.293*sin(tau*i/6),.035,.035,.55,4)
- shine(level,x,y+s*1.71,z+.22,0xffac28,2.3*s,.75)
+ const glow=shine(level,x,y+s*1.71,z+.22,0xffac28,2.3*s,.75)
+ sceneryFX.push({mesh:glow,position:glow.position,radius2:54**2})
 }
 
 // Ground, exposed rock, tree line and waymark colours for each high pass.
@@ -1164,7 +1259,7 @@ for(let p of terrain){
  if(p.bridge){span(p);continue}
  if(p.life){
   iceShelf(p)
-  world=p.body;pointOfInterest(p)
+  world=p.body;pointOfInterest(p);bake(p.body)
   continue
  }
  let {x,y,z,w,d,up,stage,arena}=p,f=p.front,b=p.back,snow=y>=44
@@ -1267,7 +1362,7 @@ for(let i=0;i<lastCamp*19;i++){
  if(i%3===0){spire(world,x,y,z,3);tree(world,x,y,z,6)}
 }
 // Mountain springs and silk streamers in the updraft.
-const waterMat=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,uniforms:atmosphere,
+const waterMat=new T.ShaderMaterial({side:T.DoubleSide,forceSinglePass:true,transparent:true,depthWrite:false,uniforms:atmosphere,
  vertexShader:`varying vec2 v;varying vec3 pos;uniform float tide;
  void main(){v=uv;pos=position;pos.x+=.078*sin(tide*3.+position.y);gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);}`,
  fragmentShader:`varying vec2 v;varying vec3 pos;uniform float tide,evening;uniform sampler2D pattern;
@@ -1287,7 +1382,8 @@ function falls(parent,x,y,z,w){
  let t=1-geo.attributes.uv.getY(i)
  v.setXYZ(i,x+v.getX(i)*(1+t*.35),y-t*29+.055,z+sqrt(t)*3)
  }
- mesh(parent,geo,waterMat,0,0,0)
+ const sheet=mesh(parent,geo,waterMat,0,0,0)
+ sceneryFX.push({mesh:sheet,position:V(x,y-14,z),radius2:114**2})
 }
 function bunting(g,a,b,slack){
  let f=t=>a.clone().lerp(b,t).add(V(0,-4*t*(1-t)*slack,0))
@@ -1321,7 +1417,8 @@ function rim(){
       cyl(g,m%2?0xf07cc6:0x9fbbff,0,h*.94,0,0,.85,h*.2,5,false)
       cyl(g,0xffddba,0,h*.83,0,.91,.89,.12,5,false)
      }
-     shine(level,x,y+9,z+1,0xc980ff,12,.5)
+     const glow=shine(level,x,y+9,z+1,0xc980ff,12,.5)
+     sceneryFX.push({mesh:glow,position:glow.position,radius2:102**2})
     }
    }
   }
@@ -1359,7 +1456,7 @@ function flakes(){
 }
 
 flakes()
-for(let g of range.children)bake(g)
+for(let g of range.children)bake(g,true)
 // Keep sunlight precision local to each band instead of stretching a single
 // shadow map over more than a kilometre of terrain.
 for(let lo=0;lo<lastCamp;lo+=3){
@@ -1940,7 +2037,7 @@ function reach(p,restore=true){
 }
 function lootStep(dt){
  for(let {p,m} of pickups){
-  m.visible=!p.taken&&p.stage===sector()+1
+  m.visible=!p.taken&&p.stage===sector()+1&&camera.position.distanceToSquared(p.land)<48**2
   if(!m.visible)continue
   m.rotation.y=sin(time*2)*.67
   m.position.y=p.y+1.3+sin(time*3)*.17
