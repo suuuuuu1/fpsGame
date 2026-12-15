@@ -75,8 +75,8 @@ a{color:#c6daec;font-size:.78rem;display:inline-block;margin-top:1.15rem;text-un
 #hint:empty,#msg:empty{display:none}
 #boss{top:12%;left:50%;transform:translateX(-50%);width:29%;text-align:center;font-size:.85rem}
 #boss .bar{height:.65rem}#boss i{background:#ff5949}
-#marks{overflow:hidden}.damage,.life,.way{position:absolute;transform:translate(-50%,-50%);font:1.35rem Russo;white-space:nowrap}
-.life{width:3.7rem;height:.36rem;background:#1c2844;border:1px solid #1c2844}.life.away{height:.88rem;width:.88rem;transform:translate(-50%,-50%) rotate(45deg);background:#ff613b;border:2px solid #ffe6b8;box-shadow:0 1px 5px #0b1524}.life.away i{display:none}.life i{display:block;height:100%;background:#ff6154}
+#marks{overflow:hidden}.damage,.life,.way{position:absolute;left:0;top:0;will-change:transform;font:1.35rem Russo;white-space:nowrap}
+.life{width:3.7rem;height:.36rem;background:#1c2844;border:1px solid #1c2844}.life.away{height:.88rem;width:.88rem;background:#ff613b;border:2px solid #ffe6b8;box-shadow:0 1px 5px #0b1524}.life.away i{display:none}.life i{display:block;height:100%;background:#ff6154}
 .way{color:#ffe273;font:1rem Bar;text-align:center}.way svg{display:block;margin:auto;width:2rem;height:2rem;filter:drop-shadow(0 2px 2px #142345)}
 #touch{pointer-events:none}#touch>*{pointer-events:auto;position:absolute;border-radius:50%;background:#0b254680;color:white;border:1px solid #fff8;width:4.2rem;height:4.2rem}
 #touch #stick{left:5%;bottom:21%;width:8rem;height:8rem}#stick i{display:block;width:3rem;height:3rem;background:#fff9;margin:2.5rem;border-radius:50%}
@@ -166,6 +166,37 @@ a{color:#c6daec;font-size:.78rem;display:inline-block;margin-top:1.15rem;text-un
 .way.surface span{font-size:.75rem;left:calc(100% + .37rem);padding:.27rem .47rem}
 #hint.fracture{background:#382035f2;color:#ffdc8c;padding:.6rem 1rem .9rem}
 #hint.fracture:after{content:"";position:absolute;left:0;bottom:0;height:.32rem;width:var(--iceleft);background:linear-gradient(90deg,#ff6043,#ffca48)}
+#fpsMeter{position:absolute;bottom:1.25%;left:3%;display:flex;align-items:center;gap:.42em;padding:.22em .54em;background:#081e38bd;clip-path:polygon(.36em 0,100% 0,100% calc(100% - .36em),calc(100% - .36em) 100%,0 100%,0 .36em);font:clamp(10px,.78rem,17px)/1 Russo,sans-serif;letter-spacing:.04em}
+#fpsMeter::before{content:"";width:.5em;height:.5em;transform:rotate(45deg);background:var(--ice)}
+.panel:has(#perfSettings){padding:1.65rem 2rem}
+.panel:has(#perfSettings) h2{margin:.25rem 0 .75rem}
+#perfSettings .row{padding:.65rem 0}
+#perfSettings label{display:flex;align-items:center;gap:.55rem;cursor:pointer}
+#perfSettings input{accent-color:var(--gold);cursor:pointer;margin:0}
+#showFPS{width:1.04rem;height:1.04rem}
+#sens{width:60%}
+#presets{display:flex;gap:.25rem}
+#presets button{background:#0c2038;color:#c2d5ea;font-size:.84rem;min-height:2.4rem;padding:0 .95rem;clip-path:var(--cut)}
+#presets [aria-pressed=true]{color:#08203a;background:var(--ice)}
+#playRate{font:.88rem Russo,sans-serif;color:var(--ice);white-space:nowrap}
+#browserRate,#refreshTip,#softwareTip{color:#c2d5ea;font-size:.8rem;line-height:1.6}
+#browserRate{margin-top:.72rem}
+#refreshTip,#softwareTip{color:var(--gold)}
+#resume,#pauseActions{width:100%}
+#pauseActions{display:flex;gap:.65rem}
+#pauseActions .action{flex:1;font-size:1rem;margin-top:.65rem;height:3rem;letter-spacing:.06em}
+@media(max-height:550px),(max-width:460px){
+ .panel:has(#perfSettings){padding:1rem}
+ #perfSettings .row{padding:.48rem 0}
+ #presets button{padding:0 .65rem}
+ #playRate{font-size:.77rem}
+ .panel:has(#perfSettings) p{margin:.6rem 0}
+}
+@media(max-height:410px){
+ .panel:has(#perfSettings) .eyebrow{display:none}
+ .panel:has(#perfSettings) h2{font-size:1.35rem;margin:0 0 .25rem}
+ #fpsMeter{bottom:.6%}
+}
 </style></head>
 <body><canvas id="world"></canvas>
 <section id="menu">
@@ -177,7 +208,7 @@ a{color:#c6daec;font-size:.78rem;display:inline-block;margin-top:1.15rem;text-un
 </div>
 <div id="record"></div><button id="preview"><svg viewBox="0 0 24 24"><path d="M5 3L21 12 5 21Z"/></svg>トレーラー</button></section>
 <section id="movie" hidden><div id="filmLogo" hidden><h1>SKY<span>BREAK</span></h1>スカイブレイク</div><div id="curtain"></div><button id="skip">スキップ　»</button><div id="reel"></div></section>
-<section id="hud" hidden><div id="vignette"></div><div id="hurt"></div><div id="marks"></div>
+<section id="hud" hidden><div id="vignette"></div><div id="hurt"></div><div id="marks"></div><div id="fpsMeter" hidden></div>
 <div id="objective"></div><div id="height"></div><button class="icon" id="routeMap" aria-label="登山マップ"></button><button class="icon" id="helpkey" aria-label="一時停止"></button><div id="boss" hidden><span id="bossName"></span><div class="bar"><i id="bossbar"></i></div></div>
 <div id="stats"><div id="health"></div><div class="bar"><i id="hp"></i></div><small>STAMINA</small><div class="bar" style="height:.56rem;margin-top:.1rem"><i id="stamina"></i></div></div>
 <div id="skill"></div><div id="ammo"></div>

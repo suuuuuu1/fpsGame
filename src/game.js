@@ -1,10 +1,29 @@
 import * as T from 'three'
+import {FrameMeter,presets,pixelRatio} from './performance.mjs'
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 const $=s=>document.getElementById(s), V=(...args)=>new T.Vector3(...args), C=c=>new T.Color(c)
 const {sin,cos,PI,abs,min,max,sqrt,hypot,pow,floor,round}=Math,tau=PI*2,lim=(x,a,b)=>max(a,min(x,b))
 let seed=421, rng=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296), R=(a,b)=>a+(b-a)*rng(),pick=a=>a[floor(R(0,a.length))]
-let renderMode='fast'
+let renderMode='fast',showFPS=true
+const meter=new FrameMeter()
+try{
+ const saved=localStorage.getItem('skybreak.graphics')
+ if(Object.hasOwn(presets,saved))renderMode=saved
+ showFPS=localStorage.getItem('skybreak.fps')!=='off'
+}catch{}
+function saveGraphics(){
+ try{
+  localStorage.setItem('skybreak.graphics',renderMode)
+  localStorage.setItem('skybreak.fps',showFPS?'on':'off')
+ }catch{}
+}
 let renderer=new T.WebGLRenderer({canvas:$('world'),antialias:true,alpha:false,powerPreference:'high-performance'})
+// Warn only on identifiable software backends. Do not store the device name.
+function softwareRendering(){
+ const gl=renderer.getContext()
+ const ext=gl.getExtension('WEBGL_debug_renderer_info')
+ return !!ext&&/swiftshader|llvmpipe|softpipe|microsoft basic render driver|software rasterizer/i.test(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL))
+}
 const camera=new T.PerspectiveCamera(52,innerWidth/innerHeight,.045,420), scene=new T.Scene()
 const group=(p,x=0,y=0,z=0)=>{let g=new T.Group();p.add(g);g.position.set(x,y,z);return g}
 const title=group(scene),level=group(scene),nature=group(scene),air=group(scene)
@@ -108,7 +127,7 @@ function noiseTile(){
  }
  seed=saved;let tex=new T.DataTexture(data,N,N);tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.generateMipmaps=true;tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipMapLinearFilter;tex.needsUpdate=true;return tex
 }
-const atmosphere={night:{value:0},pattern:{value:noiseTile()},evening:{value:0},tide:{value:0},lightDir:{value:V(.014,.235,-1).normalize()}}
+const atmosphere={quick:{value:false},night:{value:0},pattern:{value:noiseTile()},evening:{value:0},tide:{value:0},lightDir:{value:V(.014,.235,-1).normalize()}}
 const sky=new T.Mesh(new T.SphereGeometry(340,40,24),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:atmosphere,vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`
  varying vec3 d; uniform vec3 lightDir;uniform float tide,evening,night;uniform sampler2D pattern;
  float hash(vec2 p){return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453);}
@@ -174,7 +193,7 @@ function landscape(g,center,width,height,res){
  gl_Position=projectionMatrix*viewMatrix*ws;
  }`,fragmentShader:`
  varying vec3 col,pt,shade,N;
- uniform sampler2D sunDepth,pattern;uniform vec2 texel;uniform float tide,evening,night;
+ uniform bool quick;uniform sampler2D sunDepth,pattern;uniform vec2 texel;uniform float tide,evening,night;
  uniform vec3 lightDir;
  float lit(vec2 offset){return smoothstep(-.00047,.00036,texture2D(sunDepth,shade.xy+texel*offset).r-shade.z+.00079);}
  void main(){
@@ -182,13 +201,13 @@ function landscape(g,center,width,height,res){
  float s=distance(normalize(ray),lightDir);
  float lum=1.;
  if(all(greaterThan(shade.xy,vec2(.002)))&&all(lessThan(shade.xy,vec2(.998)))){
- lum=(lit(vec2(-.35,-.8))+lit(vec2(.8,-.35))+lit(vec2(-.8,.35))+lit(vec2(.35,.8)))*.25;
+ lum=quick?lit(vec2(0.)):(lit(vec2(-.35,-.8))+lit(vec2(.8,-.35))+lit(vec2(-.8,.35))+lit(vec2(.35,.8)))*.25;
  }
  vec2 uv=pt.xz+vec2(.58,.95)*pt.y;
  vec4 n=texture2D(pattern,uv*.076);
- float grains=texture2D(pattern,uv*.83).y;
+ float grains=quick?n.y:texture2D(pattern,uv*.83).y;
  float wash=.86+floor(n.x*6.)*.054+(.5-grains)*.176;
- float dapple=mix(.8,1.,smoothstep(.28,.58,texture2D(pattern,pt.xz*.017+tide*.0015).b));
+ float dapple=quick?.91:mix(.8,1.,smoothstep(.28,.58,texture2D(pattern,pt.xz*.017+tide*.0015).b));
  vec3 c=col*wash*dapple;
  c*=mix(vec3(.415,.49,.72),vec3(1.14,1.088,1.01),lum);
  float up=max(N.y,0.);
@@ -443,13 +462,40 @@ for(let i=0;i<dust.count;i++){
 }
 for(let i=0;i<11;i++){let b=group(title,R(-5,6),R(3,10),R(-38,-24));for(let j of [-1,1]){let w=group(b);tris(w,t=>t([0,0,0],[.44*j,.085,-.06],[.14*j,-.024,.1],0x1a293e),false)}
  birds.push(b)}
-let mode='menu',time=0,quality=1,slow=0,fast=0
+let mode='menu',time=0,quality=1,playFPS=0,stillFrames=0,screenW,screenH
 function resize(){
- const a=innerWidth/innerHeight
- camera.aspect=a;camera.fov=mode==='menu'?52:74;camera.updateProjectionMatrix()
- renderer.setPixelRatio(min(devicePixelRatio,1.5,1792/innerWidth)*quality);renderer.setSize(innerWidth,innerHeight,false)
+ screenW=innerWidth;screenH=innerHeight
+ const menu=mode==='menu'
+ camera.aspect=screenW/screenH;camera.fov=menu?52:74;camera.updateProjectionMatrix()
+ const preset=menu?presets.balanced:presets[renderMode]
+ const ratio=pixelRatio(screenW,screenH,devicePixelRatio,preset,menu?1:quality)
+ const canvas=renderer.domElement
+ if(canvas.width!==floor(screenW*ratio)||canvas.height!==floor(screenH*ratio)||renderer.getPixelRatio()!==ratio)
+  renderer.setDrawingBufferSize(screenW,screenH,ratio)
+ atmosphere.quick.value=!menu&&renderMode==='fast'
+ meter.reset();stillFrames=0
 }
-addEventListener('resize',resize);resize()
+addEventListener('resize',()=>{meter.cadence=0;resize()});resize()
+document.addEventListener('visibilitychange',()=>{meter.reset();stillFrames=0;loop.last=0})
+function displayFPS(){
+ const el=$('fpsMeter')
+ el.hidden=!showFPS||!playFPS
+ if(!el.hidden)el.textContent=playFPS+' FPS'
+}
+function frameRate(now){
+ if(document.hidden)return
+ const paused=mode==='paused'
+ const fps=meter.sample(now,paused)
+ if(!fps)return
+ if(paused){
+  $('browserRate').textContent='停止中のブラウザ更新　約 '+fps+' 回/秒'
+  $('refreshTip').hidden=fps>=138
+  return
+ }
+ if(mode==='play'){playFPS=fps;displayFPS()}
+ const next=meter.adjust(fps,presets[renderMode],quality)
+ if(next!==quality){quality=next;resize()}
+}
 function idle(dt){
  let a=camera.aspect
  camera.position.set(0,0,0);camera.rotation.set(0,a>1?lim((1.778-a)*.245,-.165,.235):.32,0)
@@ -497,7 +543,10 @@ function updateScenery(){
  for(const fx of sceneryFX)fx.mesh.visible=eye.distanceToSquared(fx.position)<fx.radius2
 }
 function skyTick(dt){
- if(level.visible){updateEyes();updateScenery()}
+ if(level.visible){
+  if(mode==='film')camera.updateMatrixWorld()
+  updateEyes();updateScenery()
+ }
  const y=camera.position.y
  const height=mode==='menu'?0:y
  const fade=(lo,hi)=>T.MathUtils.smoothstep(height,lo,hi)
@@ -533,12 +582,21 @@ $('sound').innerHTML=icon('vol');$('full').innerHTML=icon('full');$('helpkey').i
 let best=0;try{best=+localStorage.skybreak||0}catch{}
 function record(){html('record',icon('hill')+'最高到達点 <b>'+best+' <small>m</small></b>')}record()
 function loop(now){
- let real=(now-(loop.last||now))/1000,dt=min(.075,real);loop.last=now;time+=dt
- if(real>.044){slow++;fast=0}else{slow=0;if(real<.019)fast++;else fast=0}
- if((mode==='play'||mode==='film')&&slow>=10&&quality>.56){quality=max(.55,quality-.15);slow=0;resize()}
- if(fast>=180&&quality<1){quality=min(1,quality+.15);fast=0;resize()}
+ requestAnimationFrame(loop)
+ const real=max(0,now-(loop.last||now))/1000,dt=min(.075,real)
+ loop.last=now
+ if(mode==='paused'){
+  // After the last scene is presented, measure only browser callbacks.
+  if(stillFrames++>2)frameRate(now)
+  if(stillFrames>1)return
+ }else if(mode==='play'||mode==='film')frameRate(now)
+ time+=dt
  if(mode==='menu')idle(dt);else if(mode==='film')cinema(min(real,.15));else tick(dt)
- skyTick(dt);renderer.autoClear=true;renderer.render(scene,camera);if(mode!=="menu"&&(mode!=="film"||filmFPS)){renderer.autoClear=false;renderer.clearDepth();renderer.render(view,eye)}requestAnimationFrame(loop)
+ skyTick(dt)
+ renderer.autoClear=true;renderer.render(scene,camera)
+ if(mode!=='menu'&&(mode!=='film'||filmFPS)){
+  renderer.autoClear=false;renderer.clearDepth();renderer.render(view,eye)
+ }
 }
 requestAnimationFrame(loop)
 const zones=['紅葉の麓','風渡りの岩峰','薄氷の絶壁','天嵐の砦','翡翠の高原','琥珀の峡谷','雲海の神殿','蒼氷の回廊','紫晶の尖塔','星見の砦','夜明けの稜線','天空の頂']
@@ -865,9 +923,10 @@ function hookFace(relay){
  return new T.SpriteMaterial({map:texture,transparent:true,depthWrite:false,fog:false})
 }
 function updateEyes(){
+ const area=sector()
  for(const p of ledges){
   const d=camera.position.distanceToSquared(p.hook)
-  p.eye.visible=!p.gone&&mode!=='film'&&p.stage<=stage+1&&p.stage>=sector()&&d<43**2&&d>1.1&&p!==flight?.p&&(!ground||standing!==p)
+  p.eye.visible=!p.gone&&mode!=='film'&&p.stage<=stage+1&&p.stage>=area&&d<43**2&&d>1.1&&p!==flight?.p&&(!ground||standing!==p)
   if(p.eye.visible){
    let size=(p.relay?1.95:1.54)*(1+.045*sin(time*4+p.index))*(d>23**2?.82:1)
    p.eye.scale.setScalar(size)
@@ -2375,12 +2434,16 @@ function orient(){
  camera.getWorldDirection(dir);camera.updateMatrixWorld()
  camera.fov=74+max(P.dash,0)*31+(flight?sin(PI*flight.t/flight.duration)*9:0);camera.updateProjectionMatrix()
 }
+const hudPoint=V()
 function project(el,pos,edge=false){
- let v=pos.clone().project(camera)
- el.hidden=!edge&&(v.z>=1||v.z<=-1||abs(v.x)>1.1||abs(v.y)>1.1)
+ const v=hudPoint.copy(pos).project(camera)
+ const hidden=!edge&&(v.z>=1||v.z<=-1||abs(v.x)>1.1||abs(v.y)>1.1)
+ if(el.hidden!==hidden)el.hidden=hidden
+ if(hidden)return
  let x=v.x,y=v.y
  if(edge&&v.z>1){x=x<0?1:-1;y=0}
- el.style.left=(50+50*(edge?lim(x,-.88,.88):x))+'%';el.style.top=(50-50*(edge?lim(y,-.62,.61):y))+'%'
+ if(edge){x=lim(x,-.88,.88);y=lim(y,-.62,.61)}
+ el.style.transform='translate('+round((1+x)*screenW*.5)+'px,'+round((1-y)*screenH*.5)+'px) translate(-50%,-50%)'+(edge?' rotate(45deg)':'')
 }
 const marker=document.createElement('div');marker.className='way';$('marks').append(marker)
 function hud(dt){
@@ -2391,7 +2454,7 @@ function hud(dt){
  $('stamina').style.background=P.stamina<62?'#ffc341':''
  html('height',icon('hill')+(round(lim(pos.y,0,summit)*10)/10)+'<small> / '+summit+' m</small>')
  html('ammo','<b>'+P.ammo+'</b><span> / '+P.mag+'</span><small>'+(P.reload>0?'チャージ中…':'雷光ブラスター')+'</small>')
- $('boss').hidden=!boss
+ if($('boss').hidden!==!boss)$('boss').hidden=!boss
  if(boss){
   html('bossName',guardians[stage].name)
   $('bossbar').style.width=100*boss.hp/boss.max+'%'
@@ -2399,11 +2462,11 @@ function hud(dt){
  $('hit').style.opacity=hitT*12;$('hurt').style.opacity=hurtT*1.9
  if(toast<=0)html('msg','')
  for(let e of enemies){
- let spot=e.g.position.clone().project(camera)
+ let spot=hudPoint.copy(e.g.position).project(camera)
  if(abs(spot.x)>1.05||abs(spot.y)>1.05||spot.z>1){
-   project(e.bar,e.g.position,true);e.bar.className='life away'
+   project(e.bar,e.g.position,true);e.bar.classList.add('away')
  }else{
-   e.bar.className='life'
+   e.bar.classList.remove('away')
    if(e.type===2){e.bar.hidden=true;continue}
    project(e.bar,e.g.position.clone().add(V(0,(e.type===1?1.62:1.39)*e.g.scale.x,0)))
  }
@@ -2587,7 +2650,7 @@ function lock(){
 }
 function resume(){
  mode='play';$('modal').hidden=$('menu').hidden=$('tools').hidden=true;$('hud').hidden=false;$('touch').hidden=!touch
- resetInputs();resize();lock();audio()
+ playFPS=0;displayFPS();resetInputs();resize();lock();audio()
 }
 // Store a run only on first entry to a new clearing, before its fight.
 // Replay earned perks instead of loading arbitrary player stats or scene state.
@@ -2621,7 +2684,7 @@ function saveCamp(){
 function continueCamp(){if(campSave)start(campSave)}
 function start(saved){
  shelves.forEach(restoreShelf)
- audio();wipe();props.clear();scores.forEach(o=>o.num.remove());scores.length=fx.length=0
+ quality=1;audio();wipe();props.clear();scores.forEach(o=>o.num.remove());scores.length=fx.length=0
  P={hookMax:3.6,hook:0,power:0,high:0,air:true,hp:100,max:100,stamina:100,cap:100,ammo:20,mag:20,count:1,damage:26,rate:.15,cd:0,reload:0,dash:0,cool:0,drain:0,nova:0,novaMax:8,wait:0,pos:V()}
  checkpoint=stage=kills=elapsed=toast=clock=hitT=hurtT=recoil=sway=0;terrain.forEach(p=>p.guarded=p.taken=p.arrived=false);standing=safeTile=arenas[0];waypoint=null
  earned=[]
@@ -2648,7 +2711,34 @@ function guide(back){
  $('back').onclick=back==='home'?home:pause
 }
 function pause(){
- overlay('paused','PAUSE','一時停止','<div class="row">視点感度<input type="range" id="sens" min=".25" max="2" step=".05" value="'+sensitivity+'"></div><p>撃破 '+kills+' 体　／　到達高度 '+(round(P.high*10)/10)+' m<br>'+(campSave?'再開地点　'+campSave.altitude+' m'+(campTemporary?'（この画面を閉じるまで）':''):'次の広場で自動保存')+'</p>'+button('resume','再開',true)+button('controls','操作方法')+button('quit','タイトルへ'))
+ meter.reset();stillFrames=0
+ const buttons=Object.entries(presets).map(([key,p])=>
+  `<button data-quality="${key}" aria-pressed="${key===renderMode}">${p.label}</button>`).join('')
+ const stats=playFPS?playFPS+' FPS':'計測中'
+ const camp=campSave?'再開地点　'+campSave.altitude+' m'+(campTemporary?'（この画面を閉じるまで）':''):'次の広場で自動保存'
+ overlay('paused','PAUSE','一時停止',`
+ <div id="perfSettings">
+  <div class="row">画質<div id="presets">${buttons}</div></div>
+  <div class="row"><label>FPS表示 ${touch?'':'<kbd>V</kbd>'}<input type="checkbox" id="showFPS" ${showFPS?'checked':''}></label><span id="playRate"></span></div>
+  <div class="row"><label for="sens">視点感度</label><input type="range" id="sens" min=".25" max="2" step=".05" value="${sensitivity}"></div>
+  <div id="browserRate">ブラウザの更新頻度を計測中…</div>
+  <div id="refreshTip" hidden>144 FPSを目指すなら、画面の設定も144 Hz以上に。</div>
+  ${softwareRendering()?'<div id="softwareTip">ソフトウェア描画中です。ブラウザのグラフィック アクセラレーションを確認してください。</div>':''}
+ </div>
+ <p>撃破 ${kills} 体　／　到達高度 ${round(P.high*10)/10} m<br>${camp}</p>
+ ${button('resume','再開',true)}<div id="pauseActions">${button('controls','操作方法')}${button('quit','タイトルへ')}</div>`,31)
+ windBlend(true)
+ const canvas=renderer.domElement
+ $('playRate').textContent=stats+'　'+canvas.width+' × '+canvas.height
+ const selectors=$('presets').children
+ for(const el of selectors)el.onclick=()=>{
+  if(renderMode===el.dataset.quality)return
+  renderMode=el.dataset.quality;quality=1
+  for(const b of selectors)b.setAttribute('aria-pressed',String(b===el))
+  saveGraphics();resize()
+  $('playRate').textContent='再開時　'+canvas.width+' × '+canvas.height
+ }
+ $('showFPS').onchange=e=>{showFPS=e.target.checked;displayFPS();saveGraphics()}
  $('sens').oninput=e=>sensitivity=+e.target.value
  $('resume').onclick=resume;$('controls').onclick=()=>guide('pause');$('quit').onclick=home
 }
@@ -2698,6 +2788,7 @@ addEventListener('keydown',e=>{
  keys[k]=true
  if(k==='KeyP'||k==='Escape')pause()
  if(k==='KeyM'){mapView();return}
+ if(k==='KeyV'){showFPS=!showFPS;displayFPS();saveGraphics()}
  if(k==='KeyQ')nova()
  if(k==='KeyE')grapple()
  if(k==='Space')readyToJump=true
@@ -2822,8 +2913,9 @@ const bearing=document.createElement('div')
 bearing.id='bearing';$('hud').append(bearing)
 function updateBearing(guide){
  const dest=waypoint||(guide?.needsHook?guide.next:null)
- bearing.hidden=!dest||sector()===lastCamp||!!climb||!!flight||enemies.some(e=>e.type===2)
- if(bearing.hidden)return
+ const hidden=!dest||sector()===lastCamp||!!climb||!!flight||enemies.some(e=>e.type===2)
+ if(bearing.hidden!==hidden)bearing.hidden=hidden
+ if(hidden)return
  const v=dest.hook.clone().sub(camera.position)
  const heading=Math.atan2(-v.x,-v.z)-yaw
  const arrow=Math.atan2(-sin(heading),cos(heading))
@@ -2956,7 +3048,7 @@ function routeHud(){
  updateBearing(guide)
  const plan=grapplePlan()
  let pick=grappleTarget=plan?.p
- marker.hidden=true
+ if(!plan&&!marker.hidden)marker.hidden=true
  let help=touch?'風の鉤':'E / 右クリック'
  if(plan){
   const d=Math.ceil(camera.position.distanceTo(plan.tip))
